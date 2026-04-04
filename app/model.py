@@ -17,7 +17,7 @@ class FocusLensClassifier:
             "matched_goal":goals[0] if goals else None,
             "confidence":0.85,
             "reason":"Mock classification",
-            "prompt version": "mock"
+            "prompt_version": "mock"
         }
     
 classifier = FocusLensClassifier() 
