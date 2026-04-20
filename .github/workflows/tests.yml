@@ -1,0 +1,25 @@
+name: Run Tests
+
+on:
+  push:
+    branches: [main, Ameen_branch_fastapi]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: pytest tests/test_unit.py::test_config_defaults_load tests/test_unit.py::test_predict_request_valid tests/test_unit.py::test_predict_request_missing_goals tests/test_unit.py::test_predict_response_allows_null_goal tests/test_unit.py::test_json_parsing_with_backticks -v
