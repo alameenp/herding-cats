@@ -1,6 +1,6 @@
 from fastapi import FastAPI, HTTPException
 from contextlib import asynccontextmanager
-from app.schemas import PredictRequest, PredictResponses, HealthResponse
+from app.schemas import PredictRequest, PredictResponse, HealthResponse
 from app.model import classifier
 
 @asynccontextmanager
@@ -31,7 +31,7 @@ def health():
         mlflow_model_version=classifier.model_version
     )
 
-@app.post("/predict", response_model=PredictResponses)
+@app.post("/predict", response_model=PredictResponse)
 def predict(request: PredictRequest):
     if not classifier.is_loaded():
         raise HTTPException(status_code=503, detail="Model not loaded")
@@ -45,7 +45,7 @@ def predict(request: PredictRequest):
         goals=request.goals
     )
 
-    return PredictResponses(
+    return PredictResponse(
         classification=result["classification"],
         matched_goal=result["matched_goal"],
         confidence=result["confidence"],
