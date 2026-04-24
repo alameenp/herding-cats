@@ -29,7 +29,7 @@ def test_classify_returns_valid_response():
 def test_classify_logs_to_mlflow():
     import mlflow
     mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
-    experiment = mlflow.get_experiment_by_name("Testing_experiment")
+    experiment = mlflow.get_experiment_by_name("focuslens_classify")
     assert experiment is not None
     runs = mlflow.search_runs(experiment_ids=[experiment.experiment_id])
     assert len(runs) > 0

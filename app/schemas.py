@@ -5,7 +5,7 @@ class PredictRequest(BaseModel):
     page_title:str = Field(..., example = "SARIMA Tutorial - YouTube")
     goals:list[str] = Field(..., example = ["Finish ARIMA homework", "Review ML paper"])
 
-class PredictResponses(BaseModel):
+class PredictResponse(BaseModel):
     classification: str = Field(..., example="PRODUCTIVE")
     matched_goal: str| None = Field(None, example="Finish ARIMA homework")
     confidence: float = Field(..., example = 0.92)
