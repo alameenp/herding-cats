@@ -1,0 +1,61 @@
+import time
+from typing import Optional
+
+import anthropic
+
+from app.config import settings
+from app.llm.base import LLMResponse
+
+
+class AnthropicProvider:
+    name = "anthropic"
+    _CACHE_TTL_S = 30.0
+
+    def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
+        self.api_key = api_key if api_key is not None else settings.ANTHROPIC_API_KEY
+        self.model = model or settings.ANTHROPIC_MODEL
+        if not self.api_key:
+            raise RuntimeError(
+                "ANTHROPIC_API_KEY is not set; required for the Anthropic provider"
+            )
+        self._client = anthropic.Anthropic(api_key=self.api_key)
+        self._cache_at: float = 0.0
+        self._cache_ok: bool = False
+
+    def is_available(self) -> bool:
+        now = time.monotonic()
+        if now - self._cache_at < self._CACHE_TTL_S:
+            return self._cache_ok
+        try:
+            self._client.models.list(limit=1)
+            self._cache_ok = True
+        except Exception:
+            self._cache_ok = False
+        self._cache_at = now
+        return self._cache_ok
+
+    def generate(
+        self,
+        prompt: str,
+        *,
+        temperature: float = 0.2,
+        max_tokens: Optional[int] = None,
+        json_mode: bool = True,
+    ) -> LLMResponse:
+        start = time.perf_counter()
+        msg = self._client.messages.create(
+            model=self.model,
+            max_tokens=max_tokens if max_tokens is not None else 1024,
+            temperature=temperature,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        latency_ms = (time.perf_counter() - start) * 1000.0
+        text = msg.content[0].text if getattr(msg, "content", None) else ""
+        usage = None
+        u = getattr(msg, "usage", None)
+        if u is not None:
+            usage = {
+                "input_tokens": getattr(u, "input_tokens", None),
+                "output_tokens": getattr(u, "output_tokens", None),
+            }
+        return LLMResponse(text=text, model=self.model, latency_ms=latency_ms, usage=usage)

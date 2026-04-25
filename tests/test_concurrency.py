@@ -1,5 +1,5 @@
 import asyncio
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,8 +10,11 @@ from app.model import classifier
 
 @pytest.mark.asyncio
 async def test_concurrent_predicts_no_state_bleed():
-    classifier.load()
-    with patch("app.model.ollama_client.is_available", return_value=True), patch.object(
+    with patch("app.model.get_provider", return_value=MagicMock()), patch(
+        "app.model.mlflow_logger.configure"
+    ):
+        classifier.load()
+    with patch.object(classifier, "check_llm", return_value=True), patch.object(
         classifier,
         "classify",
         return_value={

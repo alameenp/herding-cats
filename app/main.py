@@ -75,10 +75,12 @@ def root():
 
 @app.get("/health", response_model=HealthResponse, response_model_by_alias=True)
 def health():
+    llm_status = "connected" if classifier.check_llm() else "disconnected"
     return HealthResponse(
         status="healthy" if classifier.is_loaded() else "unhealthy",
         model_loaded=classifier.is_loaded(),
-        ollama_status="connected" if classifier.check_ollama() else "disconnected",
+        llm_status=llm_status,
+        ollama_status=llm_status,
         prompt_version=classifier.prompt_version,
     )
 
@@ -88,8 +90,8 @@ def predict(request: PredictRequest, background_tasks: BackgroundTasks):
     if not classifier.is_loaded():
         raise HTTPException(status_code=503, detail="Model not loaded")
 
-    if not classifier.check_ollama():
-        raise HTTPException(status_code=503, detail="Ollama not running")
+    if not classifier.check_llm():
+        raise HTTPException(status_code=503, detail="LLM provider not available")
 
     result = classifier.classify(
         url=request.url,

@@ -6,9 +6,11 @@ from typing import Optional
 
 from fastapi import BackgroundTasks
 
-from app import mlflow_logger, ollama_client
+from app import mlflow_logger
 from app.config import settings
 from app.constants import VALID_LABELS, Classification
+from app.llm.base import LLMProvider
+from app.llm.factory import get_provider
 
 log = logging.getLogger(__name__)
 
@@ -52,17 +54,19 @@ class FocusLensClassifier:
         self.prompt_version = settings.PROMPT_VERSION
         self.prompt_path = settings.prompt_path_resolved
         self.template: Optional[Template] = None
+        self.llm: Optional[LLMProvider] = None
 
     def load(self) -> None:
         mlflow_logger.configure()
         with open(self.prompt_path, "r") as f:
             self.template = Template(f.read())
+        self.llm = get_provider()
 
     def is_loaded(self) -> bool:
-        return self.template is not None
+        return self.template is not None and self.llm is not None
 
-    def check_ollama(self) -> bool:
-        return ollama_client.is_available()
+    def check_llm(self) -> bool:
+        return self.llm is not None and self.llm.is_available()
 
     def classify(
         self,
@@ -81,7 +85,7 @@ class FocusLensClassifier:
 
         start = time.perf_counter()
         try:
-            raw = ollama_client.generate(prompt)
+            raw = self.llm.generate(prompt).text
             result = _normalize(_extract_json(raw))
         except Exception as e:
             log.warning("classification failed: %s", e)

@@ -43,10 +43,12 @@ def test_health_response_valid():
     resp = HealthResponse(
         status="healthy",
         model_loaded=True,
+        llm_status="connected",
         ollama_status="connected",
         mlflow_model_version="v1"
     )
     assert resp.model_loaded is True
+    assert resp.llm_status == "connected"
 
 
 # --- Model logic tests ---

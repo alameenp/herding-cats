@@ -47,7 +47,10 @@ class HealthResponse(BaseModel):
 
     status: str = Field(..., examples=["healthy"])
     model_loaded: bool = Field(..., examples=[True])
-    ollama_status: str = Field(..., examples=["connected"])
+    llm_status: str = Field(..., examples=["connected"])
+    # Back-compat: old clients (Chrome extension) read `ollama_status`.
+    # Always populated to mirror llm_status; remove after one release.
+    ollama_status: Optional[str] = Field(None, examples=["connected"])
     prompt_version: Optional[str] = Field(
         None,
         alias="mlflow_model_version",

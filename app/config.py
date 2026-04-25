@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     OLLAMA_HEALTH_TIMEOUT_S: float = 2.0
     LLM_PROVIDER: str = "ollama"
 
+    ANTHROPIC_API_KEY: str = ""
+    ANTHROPIC_MODEL: str = "claude-haiku-4-5-20251001"
+    OPENAI_API_KEY: str = ""
+    OPENAI_MODEL: str = "gpt-4o-mini"
+
     @field_validator("CORS_ALLOWED_ORIGINS", mode="before")
     @classmethod
     def _split_csv_origins(cls, v: object) -> object:
