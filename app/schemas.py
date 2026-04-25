@@ -16,16 +16,22 @@ class PredictRequest(BaseModel):
         max_length=500,
         examples=["SARIMA Tutorial - YouTube"],
     )
-    goals: list[str] = Field(
-        ...,
+    goals: Optional[list[str]] = Field(
+        None,
         min_length=1,
         max_length=20,
         examples=[["Finish ARIMA homework", "Review ML paper"]],
     )
+    providers: Optional[list[str]] = Field(
+        None,
+        examples=[["static", "canvas"]],
+    )
 
     @field_validator("goals")
     @classmethod
-    def _check_goal_lengths(cls, v: list[str]) -> list[str]:
+    def _check_goal_lengths(cls, v: Optional[list[str]]) -> Optional[list[str]]:
+        if v is None:
+            return v
         for i, g in enumerate(v):
             if not isinstance(g, str):
                 raise ValueError(f"goals[{i}] must be a string")

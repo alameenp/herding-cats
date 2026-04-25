@@ -131,6 +131,35 @@ def test_predict_special_chars_in_title():
         [p.stop() for p in patches]
 
 
+def test_predict_falls_back_to_static_provider_with_no_goals():
+    # Static provider needs request goals; without them and without other
+    # configured providers, /predict should reject with 422.
+    c, patches = _client_with_mocks(llm_ok=True)
+    try:
+        r = c.post(
+            "/predict",
+            json={"url": "https://x.com", "page_title": "t"},
+        )
+        assert r.status_code == 422
+        assert "no goals available" in r.json()["detail"]
+    finally:
+        [p.stop() for p in patches]
+
+
+def test_goals_endpoint_default_static_returns_empty():
+    with TestClient(app) as c:
+        r = c.get("/goals")
+        assert r.status_code == 200
+        assert r.json() == []
+
+
+def test_goals_endpoint_unknown_provider_skipped():
+    with TestClient(app) as c:
+        r = c.get("/goals?providers=does-not-exist")
+        assert r.status_code == 200
+        assert r.json() == []
+
+
 def test_predict_curly_braces_do_not_break_template():
     # goals containing {} would break str.format — string.Template tolerates them
     c, patches = _client_with_mocks(llm_ok=True)
