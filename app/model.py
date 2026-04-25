@@ -3,6 +3,7 @@ import logging
 import time
 from string import Template
 from typing import Optional
+from urllib.parse import urlparse
 
 from fastapi import BackgroundTasks
 
@@ -11,6 +12,9 @@ from app.config import settings
 from app.constants import VALID_LABELS, Classification
 from app.llm.base import LLMProvider
 from app.llm.factory import get_provider
+from app.memory.event import ClassificationEvent
+from app.memory.retriever import build_personal_context
+from app.memory.store import MemoryStore
 
 log = logging.getLogger(__name__)
 
@@ -49,18 +53,29 @@ def _normalize(parsed: dict) -> dict:
     }
 
 
+def _domain_of(url: str) -> str:
+    try:
+        return urlparse(url).netloc or ""
+    except Exception:
+        return ""
+
+
 class FocusLensClassifier:
     def __init__(self):
         self.prompt_version = settings.PROMPT_VERSION
         self.prompt_path = settings.prompt_path_resolved
         self.template: Optional[Template] = None
         self.llm: Optional[LLMProvider] = None
+        self.memory: Optional[MemoryStore] = None
 
     def load(self) -> None:
         mlflow_logger.configure()
         with open(self.prompt_path, "r") as f:
             self.template = Template(f.read())
         self.llm = get_provider()
+        if settings.MEMORY_ENABLE:
+            from app.memory.store import ChromaMemoryStore
+            self.memory = ChromaMemoryStore()
 
     def is_loaded(self) -> bool:
         return self.template is not None and self.llm is not None
@@ -78,15 +93,31 @@ class FocusLensClassifier:
         if not self.is_loaded():
             raise RuntimeError("classifier not loaded")
 
+        personal_context = ""
+        if settings.MEMORY_ENABLE and self.memory is not None:
+            try:
+                personal_context = build_personal_context(
+                    self.memory,
+                    query=f"{url} {page_title}",
+                    k=settings.MEMORY_TOP_K,
+                )
+            except Exception as e:
+                log.warning("memory retrieval failed: %s", e)
+
         goals_formatted = "\n".join("- " + g for g in goals)
         prompt = self.template.safe_substitute(
-            goals=goals_formatted, url=url, page_title=page_title
+            goals=goals_formatted,
+            url=url,
+            page_title=page_title,
+            personal_context=personal_context,
         )
 
         start = time.perf_counter()
+        succeeded = False
         try:
             raw = self.llm.generate(prompt).text
             result = _normalize(_extract_json(raw))
+            succeeded = True
         except Exception as e:
             log.warning("classification failed: %s", e)
             result = {
@@ -97,6 +128,26 @@ class FocusLensClassifier:
                 "prompt_version": settings.PROMPT_VERSION,
             }
         latency_ms = (time.perf_counter() - start) * 1000.0
+
+        if (
+            succeeded
+            and settings.MEMORY_ENABLE
+            and self.memory is not None
+        ):
+            try:
+                self.memory.add(
+                    ClassificationEvent(
+                        url=url,
+                        domain=_domain_of(url),
+                        page_title=page_title,
+                        goals=goals,
+                        classification=result["classification"],
+                        matched_goal=result["matched_goal"],
+                        confidence=result["confidence"],
+                    )
+                )
+            except Exception as e:
+                log.warning("memory add failed: %s", e)
 
         log_args = (
             {"url": url, "page_title": page_title, "goals": goals},

@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
 
+    MEMORY_ENABLE: bool = False
+    MEMORY_DB_PATH: str = "./memory_db"
+    MEMORY_TOP_K: int = 3
+    MEMORY_RETENTION_DAYS: int = 30
+
     @field_validator("CORS_ALLOWED_ORIGINS", mode="before")
     @classmethod
     def _split_csv_origins(cls, v: object) -> object:
