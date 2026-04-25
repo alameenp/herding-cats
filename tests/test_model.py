@@ -1,7 +1,9 @@
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch
 
 from app.constants import VALID_LABELS
+from app.llm.base import LLMResponse
 from app.model import FocusLensClassifier, _extract_json, _normalize
 
 
@@ -107,33 +109,37 @@ def test_normalize_missing_fields_all_defaults():
 
 # --- classify happy + error paths ---
 
+def _llm_resp(text: str) -> LLMResponse:
+    return LLMResponse(text=text, model="test-model", latency_ms=10.0)
+
+
 @pytest.fixture
 def loaded_classifier(tmp_path, monkeypatch):
     prompt = tmp_path / "p.txt"
     prompt.write_text("goals:$goals\nurl:$url\ntitle:$page_title")
     monkeypatch.setattr("app.model.settings.PROMPT_PATH", str(prompt))
-    with patch("app.model.mlflow_logger.configure"):
+    fake_llm = MagicMock()
+    with patch("app.model.mlflow_logger.configure"), patch(
+        "app.model.get_provider", return_value=fake_llm
+    ):
         c = FocusLensClassifier()
         c.load()
     return c
 
 
 def test_classify_happy_path(loaded_classifier):
-    mock_response = (
+    loaded_classifier.llm.generate.return_value = _llm_resp(
         '{"classification":"PRODUCTIVE","matched_goal":"G","confidence":0.8,"reason":"r"}'
     )
-    with patch("app.model.ollama_client.generate", return_value=mock_response), patch(
-        "app.model.mlflow_logger.log_classification"
-    ) as log:
+    with patch("app.model.mlflow_logger.log_classification") as log:
         result = loaded_classifier.classify("https://x.com", "title", ["G"])
     assert result["classification"] == "PRODUCTIVE"
     log.assert_called_once()
 
 
 def test_classify_ollama_raises_returns_neutral(loaded_classifier):
-    with patch(
-        "app.model.ollama_client.generate", side_effect=RuntimeError("ollama down")
-    ), patch("app.model.mlflow_logger.log_classification"):
+    loaded_classifier.llm.generate.side_effect = RuntimeError("ollama down")
+    with patch("app.model.mlflow_logger.log_classification"):
         result = loaded_classifier.classify("https://x.com", "title", ["G"])
     assert result["classification"] == "NEUTRAL"
     assert result["confidence"] == 0.0
@@ -141,20 +147,17 @@ def test_classify_ollama_raises_returns_neutral(loaded_classifier):
 
 
 def test_classify_garbage_response_returns_neutral(loaded_classifier):
-    with patch(
-        "app.model.ollama_client.generate", return_value="I don't know what to say."
-    ), patch("app.model.mlflow_logger.log_classification"):
+    loaded_classifier.llm.generate.return_value = _llm_resp("I don't know what to say.")
+    with patch("app.model.mlflow_logger.log_classification"):
         result = loaded_classifier.classify("https://x.com", "title", ["G"])
     assert result["classification"] == "NEUTRAL"
 
 
 def test_classify_empty_goals(loaded_classifier):
-    mock_response = (
+    loaded_classifier.llm.generate.return_value = _llm_resp(
         '{"classification":"NEUTRAL","matched_goal":null,"confidence":0.1,"reason":"no goals"}'
     )
-    with patch("app.model.ollama_client.generate", return_value=mock_response), patch(
-        "app.model.mlflow_logger.log_classification"
-    ):
+    with patch("app.model.mlflow_logger.log_classification"):
         result = loaded_classifier.classify("https://x.com", "title", [])
     assert result["classification"] in VALID_LABELS
 
@@ -166,18 +169,17 @@ def test_classify_before_load_raises(tmp_path):
 
 
 def test_classify_logs_to_mlflow_even_on_error(loaded_classifier):
-    with patch("app.model.ollama_client.generate", side_effect=TimeoutError()), patch(
-        "app.model.mlflow_logger.log_classification"
-    ) as log:
+    loaded_classifier.llm.generate.side_effect = TimeoutError()
+    with patch("app.model.mlflow_logger.log_classification") as log:
         loaded_classifier.classify("u", "t", ["g"])
     log.assert_called_once()
 
 
 def test_classify_mlflow_log_failure_does_not_break_inference(loaded_classifier):
-    mock_response = (
+    loaded_classifier.llm.generate.return_value = _llm_resp(
         '{"classification":"PRODUCTIVE","matched_goal":"G","confidence":0.8,"reason":"r"}'
     )
-    with patch("app.model.ollama_client.generate", return_value=mock_response), patch(
+    with patch(
         "app.model.mlflow_logger.log_classification", side_effect=Exception("mlflow down")
     ):
         with pytest.raises(Exception):  # today this leaks — fix in code, then flip assertion

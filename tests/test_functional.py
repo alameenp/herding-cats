@@ -1,4 +1,4 @@
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -7,10 +7,13 @@ from app.model import classifier
 
 
 def setup_module():
-    classifier.load()
+    with patch("app.model.get_provider", return_value=MagicMock()), patch(
+        "app.model.mlflow_logger.configure"
+    ):
+        classifier.load()
 
 
-def _client_with_mocks(ollama_ok=True, classify_return=None):
+def _client_with_mocks(llm_ok=True, classify_return=None):
     if classify_return is None:
         classify_return = {
             "classification": "PRODUCTIVE",
@@ -19,7 +22,7 @@ def _client_with_mocks(ollama_ok=True, classify_return=None):
             "reason": "r",
             "prompt_version": "v1",
         }
-    p1 = patch("app.model.ollama_client.is_available", return_value=ollama_ok)
+    p1 = patch.object(classifier, "check_llm", return_value=llm_ok)
     p2 = patch.object(classifier, "classify", return_value=classify_return)
     p1.start()
     p2.start()
@@ -32,26 +35,30 @@ def test_root():
 
 
 def test_health_healthy():
-    c, patches = _client_with_mocks(ollama_ok=True)
+    c, patches = _client_with_mocks(llm_ok=True)
     try:
         r = c.get("/health")
         assert r.status_code == 200
         assert r.json()["status"] == "healthy"
+        assert r.json()["llm_status"] == "connected"
     finally:
         [p.stop() for p in patches]
 
 
-def test_health_unhealthy_when_ollama_down():
-    c, patches = _client_with_mocks(ollama_ok=False)
+def test_health_unhealthy_when_llm_down():
+    c, patches = _client_with_mocks(llm_ok=False)
     try:
         r = c.get("/health")
-        assert r.json()["ollama_status"] == "disconnected"
+        body = r.json()
+        assert body["llm_status"] == "disconnected"
+        # back-compat alias preserved for one release
+        assert body["ollama_status"] == "disconnected"
     finally:
         [p.stop() for p in patches]
 
 
 def test_predict_valid():
-    c, patches = _client_with_mocks(ollama_ok=True)
+    c, patches = _client_with_mocks(llm_ok=True)
     try:
         r = c.post(
             "/predict",
@@ -77,8 +84,8 @@ def test_predict_empty_goals_rejected():
         assert r.status_code in (200, 422)
 
 
-def test_predict_returns_503_when_ollama_down():
-    c, patches = _client_with_mocks(ollama_ok=False)
+def test_predict_returns_503_when_llm_down():
+    c, patches = _client_with_mocks(llm_ok=False)
     try:
         r = c.post(
             "/predict",
@@ -90,7 +97,7 @@ def test_predict_returns_503_when_ollama_down():
 
 
 def test_predict_long_url_within_limit():
-    c, patches = _client_with_mocks(ollama_ok=True)
+    c, patches = _client_with_mocks(llm_ok=True)
     try:
         long_url = "https://x.com/" + "a" * 1000
         r = c.post(
@@ -113,7 +120,7 @@ def test_predict_url_over_limit_rejected():
 
 
 def test_predict_special_chars_in_title():
-    c, patches = _client_with_mocks(ollama_ok=True)
+    c, patches = _client_with_mocks(llm_ok=True)
     try:
         r = c.post(
             "/predict",
@@ -126,7 +133,7 @@ def test_predict_special_chars_in_title():
 
 def test_predict_curly_braces_do_not_break_template():
     # goals containing {} would break str.format — string.Template tolerates them
-    c, patches = _client_with_mocks(ollama_ok=True)
+    c, patches = _client_with_mocks(llm_ok=True)
     try:
         r = c.post(
             "/predict",
