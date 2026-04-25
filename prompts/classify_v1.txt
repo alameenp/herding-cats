@@ -1,3 +1,6 @@
+Relevant history (may be empty):
+$personal_context
+
 You are a productivity classifier. The user has these goals for today:
 $goals
 
