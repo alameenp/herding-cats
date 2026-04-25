@@ -37,9 +37,19 @@ class Settings(BaseSettings):
     MEMORY_TOP_K: int = 3
     MEMORY_RETENTION_DAYS: int = 30
 
-    @field_validator("CORS_ALLOWED_ORIGINS", mode="before")
+    # Goal-source providers
+    DEFAULT_GOAL_PROVIDERS: list[str] = Field(default_factory=lambda: ["static"])
+    CANVAS_BASE_URL: str = ""
+    CANVAS_TOKEN: str = ""
+    JIRA_BASE_URL: str = ""
+    JIRA_EMAIL: str = ""
+    JIRA_API_TOKEN: str = ""
+    JIRA_JQL: str = "assignee = currentUser() AND statusCategory != Done"
+    LINEAR_API_KEY: str = ""
+
+    @field_validator("CORS_ALLOWED_ORIGINS", "DEFAULT_GOAL_PROVIDERS", mode="before")
     @classmethod
-    def _split_csv_origins(cls, v: object) -> object:
+    def _split_csv(cls, v: object) -> object:
         if isinstance(v, str):
             return [item.strip() for item in v.split(",") if item.strip()]
         return v

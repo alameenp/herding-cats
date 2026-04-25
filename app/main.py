@@ -2,11 +2,14 @@ import logging
 import logging.config
 import re
 from contextlib import asynccontextmanager
+from typing import Optional
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.goals.aggregator import collect_goals
+from app.goals.base import Goal, UserContext
 from app.model import classifier
 from app.schemas import HealthResponse, PredictRequest, PredictResponse
 
@@ -69,7 +72,7 @@ def root():
     return {
         "service": "FocusLens",
         "description": "Context-aware productivity classifier",
-        "endpoints": ["/", "/health", "/predict"],
+        "endpoints": ["/", "/health", "/predict", "/goals"],
     }
 
 
@@ -85,6 +88,14 @@ def health():
     )
 
 
+def _resolve_goal_titles(request: PredictRequest) -> list[str]:
+    if request.goals is not None:
+        return list(request.goals)
+    providers = request.providers or settings.DEFAULT_GOAL_PROVIDERS
+    ctx = UserContext()
+    return [g.title for g in collect_goals(ctx, enabled=providers)]
+
+
 @app.post("/predict", response_model=PredictResponse)
 def predict(request: PredictRequest, background_tasks: BackgroundTasks):
     if not classifier.is_loaded():
@@ -93,10 +104,17 @@ def predict(request: PredictRequest, background_tasks: BackgroundTasks):
     if not classifier.check_llm():
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
+    goal_titles = _resolve_goal_titles(request)
+    if not goal_titles:
+        raise HTTPException(
+            status_code=422,
+            detail="no goals available — pass `goals` or configure a provider",
+        )
+
     result = classifier.classify(
         url=request.url,
         page_title=request.page_title,
-        goals=request.goals,
+        goals=goal_titles,
         background_tasks=background_tasks,
     )
 
@@ -107,3 +125,18 @@ def predict(request: PredictRequest, background_tasks: BackgroundTasks):
         reason=result["reason"],
         prompt_version=result["prompt_version"],
     )
+
+
+@app.get("/goals", response_model=list[Goal])
+def goals_endpoint(
+    providers: Optional[str] = Query(
+        None,
+        description="Comma-separated provider names; defaults to settings.DEFAULT_GOAL_PROVIDERS.",
+    ),
+):
+    enabled = (
+        [p.strip() for p in providers.split(",") if p.strip()]
+        if providers
+        else list(settings.DEFAULT_GOAL_PROVIDERS)
+    )
+    return collect_goals(UserContext(), enabled=enabled)

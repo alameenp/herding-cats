@@ -1,4 +1,3 @@
-import pytest
 from app.schemas import PredictRequest, PredictResponse, HealthResponse
 from app.config import settings
 
@@ -25,9 +24,11 @@ def test_predict_request_valid():
     assert req.url == "https://youtube.com/watch?v=abc"
     assert len(req.goals) == 1
 
-def test_predict_request_missing_goals():
-    with pytest.raises(Exception):
-        PredictRequest(url="https://test.com", page_title="Test")
+def test_predict_request_goals_optional():
+    # goals is now Optional; resolution falls through to a goal provider.
+    req = PredictRequest(url="https://test.com", page_title="Test")
+    assert req.goals is None
+    assert req.providers is None
 
 def test_predict_response_allows_null_goal():
     resp = PredictResponse(
