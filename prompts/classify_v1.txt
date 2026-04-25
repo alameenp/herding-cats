@@ -1,9 +1,9 @@
 You are a productivity classifier. The user has these goals for today:
-{goals}
+$goals
 
 They are currently viewing:
-- URL: {url}
-- Page title: {page_title}
+- URL: $url
+- Page title: $page_title
 
 Classify this activity as one of:
 - PRODUCTIVE: directly related to one of their goals
@@ -11,4 +11,4 @@ Classify this activity as one of:
 - UNPRODUCTIVE: not related to any goal and likely a distraction
 
 Respond with ONLY a JSON object, no other text:
-{{"classification": "PRODUCTIVE or NEUTRAL or UNPRODUCTIVE", "matched_goal": "goal title or null", "confidence": 0.0-1.0, "reason": "one sentence"}}
+{"classification": "PRODUCTIVE or NEUTRAL or UNPRODUCTIVE", "matched_goal": "goal title or null", "confidence": 0.0-1.0, "reason": "one sentence"}

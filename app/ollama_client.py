@@ -3,15 +3,18 @@ import requests
 from app.config import settings
 
 
-def is_available(timeout: float = 2.0) -> bool:
+def is_available(timeout: float | None = None) -> bool:
     try:
-        r = requests.get(f"{settings.OLLAMA_URL}/api/tags", timeout=timeout)
+        r = requests.get(
+            f"{settings.OLLAMA_URL}/api/tags",
+            timeout=timeout if timeout is not None else settings.OLLAMA_HEALTH_TIMEOUT_S,
+        )
         return r.status_code == 200
     except requests.RequestException:
         return False
 
 
-def generate(prompt: str, model: str | None = None, timeout: float = 60.0) -> str:
+def generate(prompt: str, model: str | None = None, timeout: float | None = None) -> str:
     payload = {
         "model": model or settings.MODEL_NAME,
         "prompt": prompt,
@@ -22,7 +25,7 @@ def generate(prompt: str, model: str | None = None, timeout: float = 60.0) -> st
     r = requests.post(
         f"{settings.OLLAMA_URL}/api/generate",
         json=payload,
-        timeout=timeout,
+        timeout=timeout if timeout is not None else settings.OLLAMA_TIMEOUT_S,
     )
     r.raise_for_status()
     return r.json()["response"]

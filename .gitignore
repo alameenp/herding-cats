@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+.venv/
+venv/
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# MLflow
+mlruns/
+
+# Pytest / tooling
+.pytest_cache/
+
+# OS
+.DS_Store
+
+# Editors / IDEs
+.idea/
+.vscode/
+
+# Claude
+.claude/worktrees/
