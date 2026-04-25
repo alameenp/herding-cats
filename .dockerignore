@@ -1,0 +1,17 @@
+.git
+.gitignore
+.claude
+tests
+mlruns
+__pycache__
+**/__pycache__
+*.pyc
+.venv
+venv
+.pytest_cache
+.DS_Store
+.idea
+.vscode
+*.md
+.env
+.env.*

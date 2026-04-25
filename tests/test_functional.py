@@ -1,6 +1,8 @@
 import pytest
 import requests
 
+pytestmark = pytest.mark.functional
+
 BASE_URL = "http://localhost:8000"
 
 

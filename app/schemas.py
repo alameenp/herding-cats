@@ -1,22 +1,55 @@
-from pydantic import BaseModel, Field
+from typing import Optional
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.constants import Classification
+
 
 class PredictRequest(BaseModel):
-    url:str = Field(..., example = "https://youtube.com/watch?v=abc123")
-    page_title:str = Field(..., example = "SARIMA Tutorial - YouTube")
-    goals:list[str] = Field(..., example = ["Finish ARIMA homework", "Review ML paper"])
+    url: str = Field(
+        ...,
+        max_length=2048,
+        examples=["https://youtube.com/watch?v=abc123"],
+    )
+    page_title: str = Field(
+        ...,
+        max_length=500,
+        examples=["SARIMA Tutorial - YouTube"],
+    )
+    goals: list[str] = Field(
+        ...,
+        min_length=1,
+        max_length=20,
+        examples=[["Finish ARIMA homework", "Review ML paper"]],
+    )
+
+    @field_validator("goals")
+    @classmethod
+    def _check_goal_lengths(cls, v: list[str]) -> list[str]:
+        for i, g in enumerate(v):
+            if not isinstance(g, str):
+                raise ValueError(f"goals[{i}] must be a string")
+            if len(g) < 1 or len(g) > 200:
+                raise ValueError(f"goals[{i}] must be 1..200 chars")
+        return v
+
 
 class PredictResponse(BaseModel):
-    classification: str = Field(..., example="PRODUCTIVE")
-    matched_goal: str| None = Field(None, example="Finish ARIMA homework")
-    confidence: float = Field(..., example = 0.92)
-    reason: str = Field(..., example = "Page title matches ARIMA study goal")
-    prompt_version: str = Field(..., example = "v1")
+    classification: Classification = Field(..., examples=["PRODUCTIVE"])
+    matched_goal: Optional[str] = Field(None, examples=["Finish ARIMA homework"])
+    confidence: float = Field(..., examples=[0.92])
+    reason: str = Field(..., examples=["Page title matches ARIMA study goal"])
+    prompt_version: str = Field(..., examples=["v1"])
+
 
 class HealthResponse(BaseModel):
-    status:str = Field(..., example = "healthy")
-    model_loaded:bool = Field(..., example = True)
-    ollama_status:str = Field(..., example = "Connected")
-    mlflow_model_version:str = Field(..., example = "v1")
+    model_config = ConfigDict(populate_by_name=True)
 
-
-
+    status: str = Field(..., examples=["healthy"])
+    model_loaded: bool = Field(..., examples=[True])
+    ollama_status: str = Field(..., examples=["connected"])
+    prompt_version: Optional[str] = Field(
+        None,
+        alias="mlflow_model_version",
+        examples=["v1"],
+    )

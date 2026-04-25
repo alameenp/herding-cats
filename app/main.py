@@ -1,38 +1,90 @@
-from fastapi import FastAPI, HTTPException
+import logging
+import logging.config
+import re
 from contextlib import asynccontextmanager
-from app.schemas import PredictRequest, PredictResponse, HealthResponse
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
 from app.model import classifier
+from app.schemas import HealthResponse, PredictRequest, PredictResponse
+
+
+LOGGING_CONFIG = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "default": {
+            "()": "uvicorn.logging.DefaultFormatter",
+            "fmt": "%(levelprefix)s %(asctime)s %(name)s - %(message)s",
+            "datefmt": "%Y-%m-%d %H:%M:%S",
+            "use_colors": None,
+        },
+    },
+    "handlers": {
+        "default": {
+            "formatter": "default",
+            "class": "logging.StreamHandler",
+            "stream": "ext://sys.stderr",
+        },
+    },
+    "loggers": {
+        "app": {"handlers": ["default"], "level": "INFO", "propagate": False},
+    },
+}
+
+
+def _origins_to_regex(patterns: list[str]) -> str | None:
+    if not patterns:
+        return None
+    parts = [re.escape(p).replace(r"\*", ".*") for p in patterns]
+    return "^(" + "|".join(parts) + ")$"
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logging.config.dictConfig(LOGGING_CONFIG)
     classifier.load()
     yield
+
 
 app = FastAPI(
     title="FocusLens API",
     description="Context-aware productivity classification using local LLM",
-    lifespan=lifespan
+    lifespan=lifespan,
 )
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=_origins_to_regex(settings.CORS_ALLOWED_ORIGINS),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 @app.get("/")
 def root():
     return {
         "service": "FocusLens",
         "description": "Context-aware productivity classifier",
-        "endpoints": ["/", "/health", "/predict"]
+        "endpoints": ["/", "/health", "/predict"],
     }
 
-@app.get("/health", response_model=HealthResponse)
+
+@app.get("/health", response_model=HealthResponse, response_model_by_alias=True)
 def health():
     return HealthResponse(
         status="healthy" if classifier.is_loaded() else "unhealthy",
         model_loaded=classifier.is_loaded(),
         ollama_status="connected" if classifier.check_ollama() else "disconnected",
-        mlflow_model_version=classifier.model_version
+        prompt_version=classifier.prompt_version,
     )
 
+
 @app.post("/predict", response_model=PredictResponse)
-def predict(request: PredictRequest):
+def predict(request: PredictRequest, background_tasks: BackgroundTasks):
     if not classifier.is_loaded():
         raise HTTPException(status_code=503, detail="Model not loaded")
 
@@ -42,7 +94,8 @@ def predict(request: PredictRequest):
     result = classifier.classify(
         url=request.url,
         page_title=request.page_title,
-        goals=request.goals
+        goals=request.goals,
+        background_tasks=background_tasks,
     )
 
     return PredictResponse(
@@ -50,5 +103,5 @@ def predict(request: PredictRequest):
         matched_goal=result["matched_goal"],
         confidence=result["confidence"],
         reason=result["reason"],
-        prompt_version=result["prompt_version"]
+        prompt_version=result["prompt_version"],
     )

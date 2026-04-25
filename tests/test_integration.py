@@ -3,6 +3,8 @@ import requests
 from app.model import classifier
 from app.config import settings
 
+pytestmark = pytest.mark.integration
+
 
 @pytest.fixture(scope="module", autouse=True)
 def load_classifier():

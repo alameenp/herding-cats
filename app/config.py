@@ -1,10 +1,43 @@
-import os
+from pathlib import Path
 
-class Settings:
-    def __init__(self):
-        self.OLLAMA_URL = os.getenv("OLLAMA_URL","http://localhost:11434")
-        self.MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI","http://104.154.156.34:5000/")
-        self.MODEL_NAME = os.getenv("MODEL_NAME","llama3.2:3b")
-        self.PROMPT_VERSION = os.getenv("PROMPT_VERSION","v1")
-        self.PROMPT_PATH = os.getenv("PROMPT_PATH","prompts/classify_v1.txt")
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
+
+    OLLAMA_URL: str = "http://localhost:11434"
+    MLFLOW_TRACKING_URI: str = "file:./mlruns"
+    MODEL_NAME: str = "llama3.2:3b"
+    PROMPT_VERSION: str = "v1"
+    PROMPT_PATH: str = "prompts/classify_v1.txt"
+
+    CORS_ALLOWED_ORIGINS: list[str] = Field(
+        default_factory=lambda: ["chrome-extension://*", "http://localhost:*"]
+    )
+    OLLAMA_TIMEOUT_S: float = 60.0
+    OLLAMA_HEALTH_TIMEOUT_S: float = 2.0
+    LLM_PROVIDER: str = "ollama"
+
+    @field_validator("CORS_ALLOWED_ORIGINS", mode="before")
+    @classmethod
+    def _split_csv_origins(cls, v: object) -> object:
+        if isinstance(v, str):
+            return [item.strip() for item in v.split(",") if item.strip()]
+        return v
+
+    @property
+    def prompt_path_resolved(self) -> Path:
+        p = Path(self.PROMPT_PATH)
+        return p if p.is_absolute() else REPO_ROOT / p
+
+
 settings = Settings()

@@ -1,13 +1,16 @@
 import json
 import logging
 import time
+from string import Template
+from typing import Optional
+
+from fastapi import BackgroundTasks
 
 from app import mlflow_logger, ollama_client
 from app.config import settings
+from app.constants import VALID_LABELS, Classification
 
 log = logging.getLogger(__name__)
-
-VALID_LABELS = {"PRODUCTIVE", "NEUTRAL", "UNPRODUCTIVE"}
 
 
 def _extract_json(raw: str) -> dict:
@@ -26,7 +29,7 @@ def _extract_json(raw: str) -> dict:
 def _normalize(parsed: dict) -> dict:
     classification = str(parsed.get("classification", "")).upper()
     if classification not in VALID_LABELS:
-        classification = "NEUTRAL"
+        classification = Classification.NEUTRAL.value
     matched = parsed.get("matched_goal")
     if matched in ("", "null", "None"):
         matched = None
@@ -46,14 +49,14 @@ def _normalize(parsed: dict) -> dict:
 
 class FocusLensClassifier:
     def __init__(self):
-        self.model_version = settings.PROMPT_VERSION
-        self.prompt_path = settings.PROMPT_PATH
-        self.template: str | None = None
+        self.prompt_version = settings.PROMPT_VERSION
+        self.prompt_path = settings.prompt_path_resolved
+        self.template: Optional[Template] = None
 
     def load(self) -> None:
         mlflow_logger.configure()
         with open(self.prompt_path, "r") as f:
-            self.template = f.read()
+            self.template = Template(f.read())
 
     def is_loaded(self) -> bool:
         return self.template is not None
@@ -61,12 +64,18 @@ class FocusLensClassifier:
     def check_ollama(self) -> bool:
         return ollama_client.is_available()
 
-    def classify(self, url: str, page_title: str, goals: list[str]) -> dict:
+    def classify(
+        self,
+        url: str,
+        page_title: str,
+        goals: list[str],
+        background_tasks: Optional[BackgroundTasks] = None,
+    ) -> dict:
         if not self.is_loaded():
             raise RuntimeError("classifier not loaded")
 
         goals_formatted = "\n".join("- " + g for g in goals)
-        prompt = self.template.format(
+        prompt = self.template.safe_substitute(
             goals=goals_formatted, url=url, page_title=page_title
         )
 
@@ -77,7 +86,7 @@ class FocusLensClassifier:
         except Exception as e:
             log.warning("classification failed: %s", e)
             result = {
-                "classification": "NEUTRAL",
+                "classification": Classification.NEUTRAL.value,
                 "matched_goal": None,
                 "confidence": 0.0,
                 "reason": f"classifier_error: {type(e).__name__}",
@@ -85,11 +94,15 @@ class FocusLensClassifier:
             }
         latency_ms = (time.perf_counter() - start) * 1000.0
 
-        mlflow_logger.log_classification(
-            inputs={"url": url, "page_title": page_title, "goals": goals},
-            output=result,
-            latency_ms=latency_ms,
+        log_args = (
+            {"url": url, "page_title": page_title, "goals": goals},
+            result,
+            latency_ms,
         )
+        if background_tasks is not None:
+            background_tasks.add_task(mlflow_logger.log_classification, *log_args)
+        else:
+            mlflow_logger.log_classification(*log_args)
         return result
 
 
