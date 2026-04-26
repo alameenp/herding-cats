@@ -74,7 +74,9 @@ class CompactResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    model_config = ConfigDict(populate_by_name=True)
+    # Empty `protected_namespaces` lets us keep the `model_loaded` field
+    # without tripping pydantic's "model_" protected-namespace warning.
+    model_config = ConfigDict(populate_by_name=True, protected_namespaces=())
 
     # "healthy" when the LLM probe succeeds and the model is loaded;
     # "degraded" otherwise. The HTTP status code carries the same signal
