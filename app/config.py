@@ -35,6 +35,15 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.0-flash"
 
+    # Memory has three modes, in priority order:
+    #   1. Client-side: the request body's `recent_events` field (default for
+    #      hosted deployments — extension stores history in chrome.storage.local
+    #      and ships relevant ones each call). Always available; no flag needed.
+    #   2. Server-side: ChromaDB persistent store (self-host only). Enable by
+    #      setting MEMORY_ENABLE=True AND installing requirements-memory.txt.
+    #   3. None: no personal context injected.
+    # MEMORY_ENABLE controls only mode 2; mode 1 is always on if the request
+    # supplies `recent_events`.
     MEMORY_ENABLE: bool = False
     MEMORY_DB_PATH: str = "./memory_db"
     MEMORY_TOP_K: int = 3

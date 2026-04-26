@@ -63,11 +63,22 @@ class ChromaMemoryStore:
         path: Optional[str] = None,
         collection_name: str = COLLECTION_NAME,
     ):
-        import chromadb
+        try:
+            import chromadb
+            from chromadb.config import Settings as ChromaSettings
+        except ImportError as e:
+            raise RuntimeError(
+                "ChromaDB not installed. Run: pip install -r requirements-memory.txt"
+            ) from e
 
         self._path = path or settings.MEMORY_DB_PATH
         Path(self._path).mkdir(parents=True, exist_ok=True)
-        self._client = chromadb.PersistentClient(path=self._path)
+        # anonymized_telemetry=False suppresses ChromaDB's outbound telemetry
+        # pings (W2). The client otherwise behaves identically.
+        self._client = chromadb.PersistentClient(
+            path=self._path,
+            settings=ChromaSettings(anonymized_telemetry=False),
+        )
         self._collection = self._client.get_or_create_collection(name=collection_name)
 
     def add(self, event: ClassificationEvent) -> None:

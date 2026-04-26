@@ -54,3 +54,19 @@ def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
     except Exception as e:
         # MLflow being unreachable must not break inference
         log.warning("mlflow log failed: %s", e)
+
+
+def log_compact(n_events: int, n_summaries: int, latency_ms: float) -> None:
+    try:
+        nested = mlflow.active_run() is not None
+        with mlflow.start_run(nested=nested):
+            mlflow.log_params({"endpoint": "compact"})
+            mlflow.log_metrics(
+                {
+                    "n_events": float(n_events),
+                    "n_summaries": float(n_summaries),
+                    "latency_ms": float(latency_ms),
+                }
+            )
+    except Exception as e:
+        log.warning("mlflow log_compact failed: %s", e)

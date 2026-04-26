@@ -1,17 +1,26 @@
 import logging
 import logging.config
 import re
+import time
 from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
+from app import mlflow_logger
 from app.config import settings
 from app.goals.aggregator import collect_goals
 from app.goals.base import Goal, UserContext
+from app.memory.compactor import compact_events
 from app.model import classifier
-from app.schemas import HealthResponse, PredictRequest, PredictResponse
+from app.schemas import (
+    CompactRequest,
+    CompactResponse,
+    HealthResponse,
+    PredictRequest,
+    PredictResponse,
+)
 
 
 LOGGING_CONFIG = {
@@ -72,7 +81,7 @@ def root():
     return {
         "service": "FocusLens",
         "description": "Context-aware productivity classifier",
-        "endpoints": ["/", "/health", "/predict", "/goals"],
+        "endpoints": ["/", "/health", "/predict", "/goals", "/compact"],
     }
 
 
@@ -116,6 +125,7 @@ def predict(request: PredictRequest, background_tasks: BackgroundTasks):
         page_title=request.page_title,
         goals=goal_titles,
         background_tasks=background_tasks,
+        recent_events=request.recent_events,
     )
 
     return PredictResponse(
@@ -125,6 +135,26 @@ def predict(request: PredictRequest, background_tasks: BackgroundTasks):
         reason=result["reason"],
         prompt_version=result["prompt_version"],
     )
+
+
+@app.post("/compact", response_model=CompactResponse)
+def compact_endpoint(request: CompactRequest, background_tasks: BackgroundTasks):
+    if not classifier.is_loaded():
+        raise HTTPException(status_code=503, detail="Model not loaded")
+    if not classifier.check_llm():
+        raise HTTPException(status_code=503, detail="LLM provider not available")
+
+    start = time.perf_counter()
+    summaries = compact_events(classifier.llm, request.events)
+    latency_ms = (time.perf_counter() - start) * 1000.0
+
+    background_tasks.add_task(
+        mlflow_logger.log_compact,
+        n_events=len(request.events),
+        n_summaries=len(summaries),
+        latency_ms=latency_ms,
+    )
+    return CompactResponse(summaries=summaries)
 
 
 @app.get("/goals", response_model=list[Goal])

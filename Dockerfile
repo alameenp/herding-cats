@@ -2,9 +2,13 @@ FROM python:3.11-slim AS builder
 WORKDIR /build
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
-COPY requirements.txt .
+COPY requirements.txt requirements-cloud.txt ./
+# Hosted deployment: install runtime + cloud LLM SDKs. Server-side memory
+# (ChromaDB) is intentionally excluded — the extension supplies recent_events
+# in the request body. Self-hosters who want server-side memory install
+# requirements-memory.txt separately.
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+    && pip install --no-cache-dir -r requirements-cloud.txt
 
 FROM python:3.11-slim AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \

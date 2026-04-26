@@ -13,8 +13,12 @@ from app.constants import VALID_LABELS, Classification
 from app.llm.base import LLMProvider
 from app.llm.factory import get_provider
 from app.memory.event import ClassificationEvent
-from app.memory.retriever import build_personal_context
+from app.memory.retriever import (
+    build_personal_context,
+    build_personal_context_from_store,
+)
 from app.memory.store import MemoryStore
+from app.schemas import RecentEvent
 
 log = logging.getLogger(__name__)
 
@@ -74,8 +78,18 @@ class FocusLensClassifier:
             self.template = Template(f.read())
         self.llm = get_provider()
         if settings.MEMORY_ENABLE:
-            from app.memory.store import ChromaMemoryStore
-            self.memory = ChromaMemoryStore()
+            try:
+                from app.memory.store import ChromaMemoryStore
+                self.memory = ChromaMemoryStore()
+            except RuntimeError as e:
+                # MEMORY_ENABLE=True but chromadb missing — log loudly and
+                # continue in no-memory mode rather than failing startup.
+                log.error(
+                    "Server-side memory enabled but ChromaDB unavailable: %s. "
+                    "Continuing without server-side memory.",
+                    e,
+                )
+                self.memory = None
 
     def is_loaded(self) -> bool:
         return self.template is not None and self.llm is not None
@@ -89,14 +103,21 @@ class FocusLensClassifier:
         page_title: str,
         goals: list[str],
         background_tasks: Optional[BackgroundTasks] = None,
+        recent_events: Optional[list[RecentEvent]] = None,
     ) -> dict:
         if not self.is_loaded():
             raise RuntimeError("classifier not loaded")
 
+        # Memory priority:
+        #   (a) client-supplied recent_events
+        #   (b) server-side ChromaDB (when MEMORY_ENABLE and self.memory loaded)
+        #   (c) no personal context
         personal_context = ""
-        if settings.MEMORY_ENABLE and self.memory is not None:
+        if recent_events:
+            personal_context = build_personal_context(recent_events)
+        elif settings.MEMORY_ENABLE and self.memory is not None:
             try:
-                personal_context = build_personal_context(
+                personal_context = build_personal_context_from_store(
                     self.memory,
                     query=f"{url} {page_title}",
                     k=settings.MEMORY_TOP_K,
@@ -129,8 +150,11 @@ class FocusLensClassifier:
             }
         latency_ms = (time.perf_counter() - start) * 1000.0
 
+        # Server-side memory write only happens when the legacy ChromaDB
+        # path is active. Client-side mode owns its own storage.
         if (
             succeeded
+            and not recent_events
             and settings.MEMORY_ENABLE
             and self.memory is not None
         ):

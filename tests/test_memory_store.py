@@ -1,9 +1,15 @@
+"""Self-host (server-side memory) tests against a real ChromaDB persistent
+client. Marked `integration` because they require ``pip install -r
+requirements-memory.txt``."""
+
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from app.memory.event import ClassificationEvent
 from app.memory.store import ChromaMemoryStore
+
+pytestmark = pytest.mark.integration
 
 
 def _ev(url, classification="PRODUCTIVE", ts=None, summary=False, page_title="t"):
