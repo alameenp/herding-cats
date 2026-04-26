@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     LLM_TIMEOUT_S: float = 60.0
     # Default 5s for everything that isn't an LLM call (MLflow, etc.).
     HTTP_DEFAULT_TIMEOUT_S: float = 5.0
+
+    # Per-IP rate limit for /predict and /compact. Set to "" to disable.
+    RATE_LIMIT: str = "60/minute"
     # Valid values: "ollama" | "anthropic" | "openai" | "gemini"
     LLM_PROVIDER: str = "ollama"
 

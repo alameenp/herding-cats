@@ -5,3 +5,5 @@ pydantic-settings==2.5.2
 python-dotenv==1.0.1
 requests==2.32.3
 mlflow-skinny==2.16.2
+slowapi==0.1.9
+prometheus-fastapi-instrumentator==7.0.0

@@ -152,6 +152,17 @@ def test_predict_falls_back_to_static_provider_with_no_goals():
         [p.stop() for p in patches]
 
 
+def test_metrics_endpoint_exposed():
+    with TestClient(app) as c:
+        r = c.get("/metrics")
+    assert r.status_code == 200
+    body = r.text
+    # Standard Prometheus text-exposition markers — proves the instrumentator
+    # is wired and producing metrics.
+    assert "# HELP" in body
+    assert "# TYPE" in body
+
+
 def test_goals_endpoint_default_static_returns_empty():
     with TestClient(app) as c:
         r = c.get("/goals")
