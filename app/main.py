@@ -5,9 +5,13 @@ import time
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Response
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
+from slowapi import Limiter
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 
 from app import mlflow_logger
 from app.config import settings
@@ -55,6 +59,11 @@ def _origins_to_regex(patterns: list[str]) -> str | None:
     return "^(" + "|".join(parts) + ")$"
 
 
+# Rate limiter — keyed by client IP. Empty RATE_LIMIT disables it.
+_default_limits = [settings.RATE_LIMIT] if settings.RATE_LIMIT else []
+limiter = Limiter(key_func=get_remote_address, default_limits=_default_limits)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logging.config.dictConfig(LOGGING_CONFIG)
@@ -68,6 +77,18 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# slowapi expects the limiter on app.state and a 429 handler.
+app.state.limiter = limiter
+
+
+@app.exception_handler(RateLimitExceeded)
+def _rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={"detail": f"rate limit exceeded: {exc.detail}"},
+    )
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origin_regex=_origins_to_regex(settings.CORS_ALLOWED_ORIGINS),
@@ -75,6 +96,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Prometheus /metrics — instruments request counts/latency by handler.
+Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 
 
 @app.get("/")
@@ -89,6 +113,7 @@ def root():
             "/predict",
             "/goals",
             "/compact",
+            "/metrics",
         ],
     }
 
@@ -133,14 +158,19 @@ def _resolve_goal_titles(request: PredictRequest) -> list[str]:
 
 
 @app.post("/predict", response_model=PredictResponse)
-def predict(request: PredictRequest, background_tasks: BackgroundTasks):
+@limiter.limit(settings.RATE_LIMIT or "100000/minute")
+def predict(
+    request: Request,
+    body: PredictRequest,
+    background_tasks: BackgroundTasks,
+):
     if not classifier.is_loaded():
         raise HTTPException(status_code=503, detail="Model not loaded")
 
     if not classifier.check_llm():
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
-    goal_titles = _resolve_goal_titles(request)
+    goal_titles = _resolve_goal_titles(body)
     if not goal_titles:
         raise HTTPException(
             status_code=422,
@@ -149,16 +179,13 @@ def predict(request: PredictRequest, background_tasks: BackgroundTasks):
 
     try:
         result = classifier.classify(
-            url=request.url,
-            page_title=request.page_title,
+            url=body.url,
+            page_title=body.page_title,
             goals=goal_titles,
             background_tasks=background_tasks,
-            recent_events=request.recent_events,
+            recent_events=body.recent_events,
         )
     except LLMUnavailable as e:
-        # Only LLM connectivity failures bubble up as 503. Parse failures and
-        # every other dependency (MLflow, memory, goal providers) are isolated
-        # inside classify() / collect_goals() and never reach here.
         raise HTTPException(status_code=503, detail=f"LLM unavailable: {e}")
 
     return PredictResponse(
@@ -171,19 +198,24 @@ def predict(request: PredictRequest, background_tasks: BackgroundTasks):
 
 
 @app.post("/compact", response_model=CompactResponse)
-def compact_endpoint(request: CompactRequest, background_tasks: BackgroundTasks):
+@limiter.limit(settings.RATE_LIMIT or "100000/minute")
+def compact_endpoint(
+    request: Request,
+    body: CompactRequest,
+    background_tasks: BackgroundTasks,
+):
     if not classifier.is_loaded():
         raise HTTPException(status_code=503, detail="Model not loaded")
     if not classifier.check_llm():
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
     start = time.perf_counter()
-    summaries = compact_events(classifier.llm, request.events)
+    summaries = compact_events(classifier.llm, body.events)
     latency_ms = (time.perf_counter() - start) * 1000.0
 
     background_tasks.add_task(
         mlflow_logger.log_compact,
-        n_events=len(request.events),
+        n_events=len(body.events),
         n_summaries=len(summaries),
         latency_ms=latency_ms,
     )

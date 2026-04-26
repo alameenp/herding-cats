@@ -4,8 +4,13 @@ Tests should mock the SDK call surface; they should not require the real
 ``anthropic`` / ``openai`` / ``google-genai`` packages to be installed.
 """
 
+import os
 import sys
 from unittest.mock import MagicMock
+
+# Disable per-IP rate limiting in tests so the 60/min default doesn't trip
+# during fast or concurrent suites. Must be set BEFORE app.config is imported.
+os.environ.setdefault("RATE_LIMIT", "")
 
 for _mod in ("anthropic", "openai"):
     if _mod not in sys.modules:

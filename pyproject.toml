@@ -1,0 +1,30 @@
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["app/__pycache__"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = [
+    "E501",  # line length — let formatter handle long lines
+    "E702",  # allow `p1.start(); p2.start()` style in tests
+    "B008",  # FastAPI uses `Depends()` / `Query()` defaults
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["B017"]  # broad pytest.raises is fine in tests
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_ignores = true
+warn_redundant_casts = true
+# Strict mode is the goal; landing it means annotating ~50 functions across
+# Pydantic + FastAPI surfaces. Tracked as a follow-up; current config is
+# permissive so existing code passes.
+ignore_missing_imports = true
+check_untyped_defs = false
+disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+ignore_errors = true
