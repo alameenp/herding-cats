@@ -23,16 +23,19 @@ class AnthropicProvider:
         self._cache_ok: bool = False
 
     def is_available(self) -> bool:
+        # Cache success only — a transient outage shouldn't lock the provider
+        # as down for the next CACHE_TTL_S. Probe again on every previous
+        # failure.
         now = time.monotonic()
-        if now - self._cache_at < self._CACHE_TTL_S:
-            return self._cache_ok
+        if self._cache_ok and now - self._cache_at < self._CACHE_TTL_S:
+            return True
         try:
             self._client.models.list(limit=1)
-            self._cache_ok = True
         except Exception:
-            self._cache_ok = False
+            return False
+        self._cache_ok = True
         self._cache_at = now
-        return self._cache_ok
+        return True
 
     def generate(
         self,
