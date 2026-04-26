@@ -15,4 +15,7 @@ def get_provider(name: Optional[str] = None) -> LLMProvider:
     if chosen == "openai":
         from app.llm.openai import OpenAIProvider
         return OpenAIProvider()
+    if chosen == "gemini":
+        from app.llm.gemini import GeminiProvider
+        return GeminiProvider()
     raise ValueError(f"unknown LLM_PROVIDER: {chosen!r}")

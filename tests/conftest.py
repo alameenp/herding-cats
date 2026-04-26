@@ -1,7 +1,7 @@
 """Shim missing optional cloud SDKs so providers can `import` them.
 
 Tests should mock the SDK call surface; they should not require the real
-`anthropic` or `openai` packages to be installed.
+``anthropic`` / ``openai`` / ``google-genai`` packages to be installed.
 """
 
 import sys
@@ -10,3 +10,24 @@ from unittest.mock import MagicMock
 for _mod in ("anthropic", "openai"):
     if _mod not in sys.modules:
         sys.modules[_mod] = MagicMock(name=_mod)
+
+# google-genai is imported as `from google import genai`. The `google` package
+# may already be a real namespace package (used by mlflow's google.protobuf,
+# google-cloud-*, etc.), so don't replace it. Only inject google.genai when
+# the real SDK is missing, both as a sys.modules entry (for `import
+# google.genai`) and as an attribute on `google` (for `from google import
+# genai`).
+try:
+    from google import genai as _real_genai  # type: ignore[unused-ignore]
+    del _real_genai
+except ImportError:
+    if "google" not in sys.modules:
+        # Build a real package-shaped namespace so other google.* imports
+        # (notably google.protobuf for mlflow) keep working.
+        import types
+        _google = types.ModuleType("google")
+        _google.__path__ = []  # mark as a package
+        sys.modules["google"] = _google
+    _genai = MagicMock(name="google.genai")
+    sys.modules["google.genai"] = _genai
+    setattr(sys.modules["google"], "genai", _genai)

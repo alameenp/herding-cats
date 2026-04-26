@@ -44,7 +44,7 @@ def test_generate_passes_temperature_and_max_tokens():
     assert kwargs["model"] == "claude-test"
 
 
-def test_is_available_caches_result():
+def test_is_available_caches_success_only():
     fake_client = MagicMock()
     with patch("app.llm.anthropic.anthropic.Anthropic", return_value=fake_client):
         prov = AnthropicProvider(api_key="sk-test")
@@ -54,9 +54,23 @@ def test_is_available_caches_result():
     assert fake_client.models.list.call_count == 1
 
 
-def test_is_available_returns_false_on_sdk_error():
+def test_is_available_failure_is_not_cached():
     fake_client = MagicMock()
     fake_client.models.list.side_effect = Exception("network")
     with patch("app.llm.anthropic.anthropic.Anthropic", return_value=fake_client):
         prov = AnthropicProvider(api_key="sk-test")
         assert prov.is_available() is False
+        assert prov.is_available() is False
+    # Each call must re-probe — failures must not be cached, otherwise a 1-second
+    # blip locks the provider out for the full TTL.
+    assert fake_client.models.list.call_count == 2
+
+
+def test_is_available_recovers_after_failure():
+    fake_client = MagicMock()
+    fake_client.models.list.side_effect = [Exception("transient"), MagicMock()]
+    with patch("app.llm.anthropic.anthropic.Anthropic", return_value=fake_client):
+        prov = AnthropicProvider(api_key="sk-test")
+        assert prov.is_available() is False
+        assert prov.is_available() is True
+    assert fake_client.models.list.call_count == 2
