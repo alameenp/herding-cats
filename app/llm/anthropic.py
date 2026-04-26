@@ -51,6 +51,7 @@ class AnthropicProvider:
             max_tokens=max_tokens if max_tokens is not None else 1024,
             temperature=temperature,
             messages=[{"role": "user", "content": prompt}],
+            timeout=settings.LLM_TIMEOUT_S,
         )
         latency_ms = (time.perf_counter() - start) * 1000.0
         text = msg.content[0].text if getattr(msg, "content", None) else ""

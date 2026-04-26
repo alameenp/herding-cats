@@ -46,7 +46,11 @@ class GeminiProvider:
         max_tokens: Optional[int] = None,
         json_mode: bool = True,
     ) -> LLMResponse:
-        config: dict = {"temperature": temperature}
+        # google-genai expresses timeouts in milliseconds via http_options.
+        config: dict = {
+            "temperature": temperature,
+            "http_options": {"timeout": int(settings.LLM_TIMEOUT_S * 1000)},
+        }
         if max_tokens is not None:
             config["max_output_tokens"] = max_tokens
         if json_mode:

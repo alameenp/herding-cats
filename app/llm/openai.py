@@ -49,6 +49,7 @@ class OpenAIProvider:
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": temperature,
+            "timeout": settings.LLM_TIMEOUT_S,
         }
         if max_tokens is not None:
             kwargs["max_tokens"] = max_tokens

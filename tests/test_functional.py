@@ -80,8 +80,14 @@ def test_predict_empty_goals_rejected():
             "/predict",
             json={"url": "https://x.com", "page_title": "t", "goals": []},
         )
-        # after validators added, should be 422
-        assert r.status_code in (200, 422)
+    assert r.status_code == 422
+    body = r.json()
+    # FastAPI returns errors under "detail"; assert one of them mentions goals.
+    detail = body.get("detail", [])
+    assert any(
+        "goals" in (err.get("loc") or []) or "goals" in str(err).lower()
+        for err in (detail if isinstance(detail, list) else [{"msg": str(detail)}])
+    )
 
 
 def test_predict_returns_503_when_llm_down():

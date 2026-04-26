@@ -43,12 +43,14 @@ def test_predict_response_allows_null_goal():
 def test_health_response_valid():
     resp = HealthResponse(
         status="healthy",
+        llm_available=True,
         model_loaded=True,
         llm_status="connected",
         ollama_status="connected",
         mlflow_model_version="v1"
     )
     assert resp.model_loaded is True
+    assert resp.llm_available is True
     assert resp.llm_status == "connected"
 
 
