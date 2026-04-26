@@ -1,8 +1,21 @@
+from datetime import datetime
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.constants import Classification
+
+
+class RecentEvent(BaseModel):
+    """A past classification supplied by the client (e.g. the Chrome extension's
+    chrome.storage.local cache). Used to build personal context per-request,
+    no server-side storage required."""
+
+    url: str = Field(..., max_length=2048)
+    page_title: str = Field(..., max_length=500)
+    classification: Classification
+    reasoning: Optional[str] = Field(None, max_length=500)
+    timestamp: datetime
 
 
 class PredictRequest(BaseModel):
@@ -26,6 +39,10 @@ class PredictRequest(BaseModel):
         None,
         examples=[["static", "canvas"]],
     )
+    recent_events: Optional[list[RecentEvent]] = Field(
+        default=None,
+        max_length=20,
+    )
 
     @field_validator("goals")
     @classmethod
@@ -46,6 +63,14 @@ class PredictResponse(BaseModel):
     confidence: float = Field(..., examples=[0.92])
     reason: str = Field(..., examples=["Page title matches ARIMA study goal"])
     prompt_version: str = Field(..., examples=["v1"])
+
+
+class CompactRequest(BaseModel):
+    events: list[RecentEvent] = Field(..., min_length=1, max_length=200)
+
+
+class CompactResponse(BaseModel):
+    summaries: list[str]
 
 
 class HealthResponse(BaseModel):
