@@ -23,6 +23,12 @@ from app.schemas import RecentEvent
 log = logging.getLogger(__name__)
 
 
+class LLMUnavailable(RuntimeError):
+    """Raised when the LLM provider's generate() call fails (network, auth,
+    rate limit, etc.). Distinct from a parse failure on the LLM's response,
+    which is handled inline by returning a NEUTRAL fallback."""
+
+
 def _extract_json(raw: str) -> dict:
     text = raw.strip()
     if text.startswith("```"):
@@ -123,7 +129,10 @@ class FocusLensClassifier:
                     k=settings.MEMORY_TOP_K,
                 )
             except Exception as e:
-                log.warning("memory retrieval failed: %s", e)
+                log.warning(
+                    "memory_read_failed dep=chromadb op=query exc=%s",
+                    type(e).__name__,
+                )
 
         goals_formatted = "\n".join("- " + g for g in goals)
         prompt = self.template.safe_substitute(
@@ -134,13 +143,30 @@ class FocusLensClassifier:
         )
 
         start = time.perf_counter()
-        succeeded = False
+        # 1) LLM call: a failure here is an availability problem and must
+        #    propagate so /predict can return 503. Don't log to MLflow on this
+        #    path — there's no result to record.
         try:
             raw = self.llm.generate(prompt).text
+        except Exception as e:
+            log.warning(
+                "llm_generate_failed dep=llm op=generate exc=%s",
+                type(e).__name__,
+            )
+            raise LLMUnavailable(str(e)) from e
+
+        # 2) Response-parsing failure is a different problem — the LLM
+        #    answered but produced unusable output. Fall back to NEUTRAL so
+        #    the user still gets a response.
+        succeeded = False
+        try:
             result = _normalize(_extract_json(raw))
             succeeded = True
         except Exception as e:
-            log.warning("classification failed: %s", e)
+            log.warning(
+                "llm_response_parse_failed dep=llm op=parse exc=%s",
+                type(e).__name__,
+            )
             result = {
                 "classification": Classification.NEUTRAL.value,
                 "matched_goal": None,
@@ -171,17 +197,29 @@ class FocusLensClassifier:
                     )
                 )
             except Exception as e:
-                log.warning("memory add failed: %s", e)
+                log.warning(
+                    "memory_write_failed dep=chromadb op=add_event exc=%s",
+                    type(e).__name__,
+                )
 
         log_args = (
             {"url": url, "page_title": page_title, "goals": goals},
             result,
             latency_ms,
         )
-        if background_tasks is not None:
-            background_tasks.add_task(mlflow_logger.log_classification, *log_args)
-        else:
-            mlflow_logger.log_classification(*log_args)
+        # Belt-and-braces: log_classification swallows its own exceptions,
+        # but if the function itself can't be invoked (e.g. patched in tests,
+        # import-time error in a future refactor), we must not break inference.
+        try:
+            if background_tasks is not None:
+                background_tasks.add_task(mlflow_logger.log_classification, *log_args)
+            else:
+                mlflow_logger.log_classification(*log_args)
+        except Exception as e:
+            log.warning(
+                "mlflow_log_failed dep=mlflow op=log_classification exc=%s",
+                type(e).__name__,
+            )
         return result
 
 

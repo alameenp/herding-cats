@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     )
     OLLAMA_TIMEOUT_S: float = 60.0
     OLLAMA_HEALTH_TIMEOUT_S: float = 2.0
+    # Generic timeout (s) for cloud LLM SDK calls (Anthropic/OpenAI/Gemini).
+    # Ollama uses OLLAMA_TIMEOUT_S above.
+    LLM_TIMEOUT_S: float = 60.0
+    # Default 5s for everything that isn't an LLM call (MLflow, etc.).
+    HTTP_DEFAULT_TIMEOUT_S: float = 5.0
     # Valid values: "ollama" | "anthropic" | "openai" | "gemini"
     LLM_PROVIDER: str = "ollama"
 

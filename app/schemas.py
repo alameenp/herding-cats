@@ -76,11 +76,18 @@ class CompactResponse(BaseModel):
 class HealthResponse(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
+    # "healthy" when the LLM probe succeeds and the model is loaded;
+    # "degraded" otherwise. The HTTP status code carries the same signal
+    # (200 vs 503) for clients that prefer to read it directly.
     status: str = Field(..., examples=["healthy"])
+    llm_available: bool = Field(..., examples=[True])
+
     model_loaded: bool = Field(..., examples=[True])
+    # Back-compat string fields: old clients (Chrome extension) read
+    # `llm_status` ("connected"/"disconnected") and the original
+    # `ollama_status` alias. Drop after the extension migrates to
+    # `llm_available`/the HTTP code.
     llm_status: str = Field(..., examples=["connected"])
-    # Back-compat: old clients (Chrome extension) read `ollama_status`.
-    # Always populated to mirror llm_status; remove after one release.
     ollama_status: Optional[str] = Field(None, examples=["connected"])
     prompt_version: Optional[str] = Field(
         None,

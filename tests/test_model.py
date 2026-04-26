@@ -4,7 +4,7 @@ import pytest
 
 from app.constants import VALID_LABELS
 from app.llm.base import LLMResponse
-from app.model import FocusLensClassifier, _extract_json, _normalize
+from app.model import FocusLensClassifier, LLMUnavailable, _extract_json, _normalize
 
 
 # --- _extract_json ---
@@ -137,20 +137,25 @@ def test_classify_happy_path(loaded_classifier):
     log.assert_called_once()
 
 
-def test_classify_ollama_raises_returns_neutral(loaded_classifier):
+def test_classify_llm_generate_failure_propagates_as_unavailable(loaded_classifier):
+    """LLM connectivity errors must raise LLMUnavailable so /predict can return
+    503 instead of silently degrading to a NEUTRAL fallback."""
     loaded_classifier.llm.generate.side_effect = RuntimeError("ollama down")
-    with patch("app.model.mlflow_logger.log_classification"):
-        result = loaded_classifier.classify("https://x.com", "title", ["G"])
-    assert result["classification"] == "NEUTRAL"
-    assert result["confidence"] == 0.0
-    assert result["reason"].startswith("classifier_error:")
+    with patch("app.model.mlflow_logger.log_classification") as log:
+        with pytest.raises(LLMUnavailable):
+            loaded_classifier.classify("https://x.com", "title", ["G"])
+    # No MLflow log when there's no result to record.
+    log.assert_not_called()
 
 
 def test_classify_garbage_response_returns_neutral(loaded_classifier):
+    """LLM responded but the body wasn't parseable JSON — distinct from the
+    LLM being unavailable. NEUTRAL fallback is the right response here."""
     loaded_classifier.llm.generate.return_value = _llm_resp("I don't know what to say.")
     with patch("app.model.mlflow_logger.log_classification"):
         result = loaded_classifier.classify("https://x.com", "title", ["G"])
     assert result["classification"] == "NEUTRAL"
+    assert result["reason"].startswith("classifier_error:")
 
 
 def test_classify_empty_goals(loaded_classifier):
@@ -168,19 +173,14 @@ def test_classify_before_load_raises(tmp_path):
         c.classify("u", "t", ["g"])
 
 
-def test_classify_logs_to_mlflow_even_on_error(loaded_classifier):
-    loaded_classifier.llm.generate.side_effect = TimeoutError()
-    with patch("app.model.mlflow_logger.log_classification") as log:
-        loaded_classifier.classify("u", "t", ["g"])
-    log.assert_called_once()
-
-
 def test_classify_mlflow_log_failure_does_not_break_inference(loaded_classifier):
+    """W7 fix — MLflow failures are isolated; classification still succeeds."""
     loaded_classifier.llm.generate.return_value = _llm_resp(
         '{"classification":"PRODUCTIVE","matched_goal":"G","confidence":0.8,"reason":"r"}'
     )
     with patch(
         "app.model.mlflow_logger.log_classification", side_effect=Exception("mlflow down")
     ):
-        with pytest.raises(Exception):  # today this leaks — fix in code, then flip assertion
-            loaded_classifier.classify("u", "t", ["g"])
+        result = loaded_classifier.classify("u", "t", ["g"])
+    assert result["classification"] == "PRODUCTIVE"
+    assert result["reason"] == "r"

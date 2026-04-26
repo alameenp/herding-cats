@@ -5,15 +5,16 @@ import time
 from contextlib import asynccontextmanager
 from typing import Optional
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app import mlflow_logger
 from app.config import settings
 from app.goals.aggregator import collect_goals
 from app.goals.base import Goal, UserContext
 from app.memory.compactor import compact_events
-from app.model import classifier
+from app.model import LLMUnavailable, classifier
 from app.schemas import (
     CompactRequest,
     CompactResponse,
@@ -81,20 +82,46 @@ def root():
     return {
         "service": "FocusLens",
         "description": "Context-aware productivity classifier",
-        "endpoints": ["/", "/health", "/predict", "/goals", "/compact"],
+        "endpoints": [
+            "/",
+            "/health",
+            "/healthz",
+            "/predict",
+            "/goals",
+            "/compact",
+        ],
     }
 
 
-@app.get("/health", response_model=HealthResponse, response_model_by_alias=True)
+@app.get("/healthz")
+def healthz():
+    """Liveness probe — independent of every external dependency. Returns
+    200 as long as the process is running and the event loop is responsive."""
+    return Response(status_code=200, content="ok", media_type="text/plain")
+
+
+@app.get(
+    "/health",
+    response_model=HealthResponse,
+    response_model_by_alias=True,
+    responses={503: {"model": HealthResponse}},
+)
 def health():
-    llm_status = "connected" if classifier.check_llm() else "disconnected"
-    return HealthResponse(
-        status="healthy" if classifier.is_loaded() else "unhealthy",
+    """Readiness probe — 200 when the LLM probe succeeds, 503 otherwise.
+    Body shape is identical for both codes so clients can read either."""
+    llm_ok = classifier.check_llm()
+    body = HealthResponse(
+        status="healthy" if (llm_ok and classifier.is_loaded()) else "degraded",
+        llm_available=llm_ok,
         model_loaded=classifier.is_loaded(),
-        llm_status=llm_status,
-        ollama_status=llm_status,
+        llm_status="connected" if llm_ok else "disconnected",
+        ollama_status="connected" if llm_ok else "disconnected",
         prompt_version=classifier.prompt_version,
     )
+    payload = body.model_dump(by_alias=True, exclude_none=False)
+    if llm_ok and classifier.is_loaded():
+        return JSONResponse(status_code=200, content=payload)
+    return JSONResponse(status_code=503, content=payload)
 
 
 def _resolve_goal_titles(request: PredictRequest) -> list[str]:
@@ -120,13 +147,19 @@ def predict(request: PredictRequest, background_tasks: BackgroundTasks):
             detail="no goals available — pass `goals` or configure a provider",
         )
 
-    result = classifier.classify(
-        url=request.url,
-        page_title=request.page_title,
-        goals=goal_titles,
-        background_tasks=background_tasks,
-        recent_events=request.recent_events,
-    )
+    try:
+        result = classifier.classify(
+            url=request.url,
+            page_title=request.page_title,
+            goals=goal_titles,
+            background_tasks=background_tasks,
+            recent_events=request.recent_events,
+        )
+    except LLMUnavailable as e:
+        # Only LLM connectivity failures bubble up as 503. Parse failures and
+        # every other dependency (MLflow, memory, goal providers) are isolated
+        # inside classify() / collect_goals() and never reach here.
+        raise HTTPException(status_code=503, detail=f"LLM unavailable: {e}")
 
     return PredictResponse(
         classification=result["classification"],
