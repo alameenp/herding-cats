@@ -33,3 +33,9 @@ mlruns/
 .claude/worktrees/
 CODE_REVIEW.md
 UI_BRIEF.md
+slides/slide_1_pipeline.png
+slides/slide_1_pipeline.svg
+slides/slide_2_components.png
+slides/slide_2_components.svg
+slides/slide_3_decisions.png
+slides/slide_3_decisions.svg
