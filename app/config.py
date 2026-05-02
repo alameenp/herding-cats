@@ -1,3 +1,15 @@
+"""Backend configuration — single source of truth for every env-overridable
+value the FastAPI app reads.
+
+Every URL, magic number, and tunable that's tweakable without a code change
+lives here. Pure-code constants (label enums, look-up tables, hard-coded
+sets) live in `app/constants.py`. Never hardcode in another file.
+
+If you find yourself adding `_FOO_DEFAULT = ...` somewhere else in `app/`,
+move it here (env-overridable) or to `app/constants.py` (compile-time
+constant) instead.
+"""
+
 from pathlib import Path
 
 from pydantic import Field, field_validator
@@ -16,6 +28,13 @@ class Settings(BaseSettings):
 
     OLLAMA_URL: str = "http://localhost:11434"
     MLFLOW_TRACKING_URI: str = "file:./mlruns"
+    # Experiment name used by app.mlflow_logger for inference logs. The eval
+    # harness uses its own experiment (focuslens_eval) so they stay separate.
+    MLFLOW_EXPERIMENT_NAME: str = "focuslens_classify"
+    # MLflow's `params` interface caps individual values at 500 chars; long
+    # URLs would otherwise abort the whole log call. We truncate to a safe
+    # margin and store the full SHA-256 in a tag for joining back later.
+    MLFLOW_URL_PARAM_MAX_CHARS: int = 400
     MODEL_NAME: str = "llama3.2:3b"
     # Round-1 eval winner — see eval/RESULTS.md.
     PROMPT_VERSION: str = "v2"
@@ -38,6 +57,10 @@ class Settings(BaseSettings):
 
     # Per-IP rate limit for /predict and /compact. Set to "" to disable.
     RATE_LIMIT: str = "60/minute"
+    # slowapi requires a non-empty per-route limit even when global limits
+    # are unlimited. Used as the fallback when RATE_LIMIT is "" (effectively
+    # off) — high enough that no real client will ever hit it.
+    UNLIMITED_RATE: str = "100000/minute"
 
     # ----- Abuse prevention (Cloud Run hosted free tier) -----
     # Per-IP per-day cap on /predict and /compact. Requests with the BYO key
@@ -76,6 +99,9 @@ class Settings(BaseSettings):
     MEMORY_DB_PATH: str = "./memory_db"
     MEMORY_TOP_K: int = 3
     MEMORY_RETENTION_DAYS: int = 30
+    # ChromaDB collection name for server-side memory. Override only if you
+    # need to run two FocusLens deployments against the same ChromaDB store.
+    MEMORY_COLLECTION_NAME: str = "focuslens_memory"
 
     # Goal-source providers
     DEFAULT_GOAL_PROVIDERS: list[str] = Field(default_factory=lambda: ["static"])

@@ -15,6 +15,7 @@ from slowapi.util import get_remote_address
 
 from app import abuse, mlflow_logger
 from app.config import settings
+from app.constants import GUARDED_ORIGIN_PATH_SKIP
 from app.goals.aggregator import collect_goals
 from app.goals.base import Goal, UserContext
 from app.memory.compactor import compact_events
@@ -103,15 +104,12 @@ app.add_middleware(
 # server-to-server forwarder could still route browser-faked requests
 # through. Pattern is empty by default (off) so dev and tests aren't
 # affected. The Cloud Run deploy script sets the production regex.
-_GUARDED_ORIGIN_PATH_SKIP = {"/", "/health", "/healthz", "/metrics"}
-
-
 @app.middleware("http")
 async def origin_guard(request: Request, call_next):
     pattern = settings.ALLOWED_ORIGINS_REGEX
     if not pattern:
         return await call_next(request)
-    if request.url.path in _GUARDED_ORIGIN_PATH_SKIP:
+    if request.url.path in GUARDED_ORIGIN_PATH_SKIP:
         return await call_next(request)
     origin = request.headers.get("origin")
     # Server-to-server callers (curl, smoke tests, internal services) usually
@@ -190,7 +188,7 @@ def _client_ip(request: Request) -> str:
 
 
 @app.post("/predict", response_model=PredictResponse)
-@limiter.limit(settings.RATE_LIMIT or "100000/minute")
+@limiter.limit(settings.RATE_LIMIT or settings.UNLIMITED_RATE)
 def predict(
     request: Request,
     body: PredictRequest,
@@ -218,8 +216,7 @@ def predict(
     # Hard cap on estimated daily spend (instance-wide). BYO-key users still
     # bypass — they're paying their own LLM bill.
     if not byo and not abuse.check_budget():
-        if not byo:
-            abuse.decrement_quota(ip)
+        abuse.decrement_quota(ip)
         raise HTTPException(
             status_code=503, detail="service paused — daily budget reached"
         )
@@ -261,7 +258,7 @@ def predict(
 
 
 @app.post("/compact", response_model=CompactResponse)
-@limiter.limit(settings.RATE_LIMIT or "100000/minute")
+@limiter.limit(settings.RATE_LIMIT or settings.UNLIMITED_RATE)
 def compact_endpoint(
     request: Request,
     body: CompactRequest,

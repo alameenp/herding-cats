@@ -2,6 +2,16 @@
 // the constructor takes pure values (no chrome.* access), and a static
 // `fromStorage` factory wires it up at runtime.
 
+import {
+  BYO_KEY_HEADER,
+  DEFAULT_BACKEND_URL,
+  REQUEST_TIMEOUT_MS,
+} from "./config.js";
+
+// Re-export so existing callers (and tests) that imported the URL from this
+// module keep working — the canonical home is lib/config.js.
+export { DEFAULT_BACKEND_URL };
+
 export class QuotaExceededError extends Error {
   constructor(detail) {
     super(detail || "daily quota exceeded");
@@ -16,15 +26,10 @@ export class ServiceDegradedError extends Error {
   }
 }
 
-// Production deployment. The Chrome Web Store build ships pointing here; users
-// can override via the options page (e.g. to a local dev server).
-export const DEFAULT_BACKEND_URL =
-  "https://herding-cats-api-mlops-group-project.us-central1.run.app";
-
 export class HerdingCatsAPI {
   constructor(
     backendUrl = DEFAULT_BACKEND_URL,
-    { userApiKey = null, fetchImpl = null, timeoutMs = 30000 } = {}
+    { userApiKey = null, fetchImpl = null, timeoutMs = REQUEST_TIMEOUT_MS } = {}
   ) {
     this.backendUrl = (backendUrl || DEFAULT_BACKEND_URL).replace(/\/$/, "");
     this.userApiKey = userApiKey || null;
@@ -41,7 +46,7 @@ export class HerdingCatsAPI {
 
   _headers() {
     const h = { "Content-Type": "application/json" };
-    if (this.userApiKey) h["X-User-API-Key"] = this.userApiKey;
+    if (this.userApiKey) h[BYO_KEY_HEADER] = this.userApiKey;
     return h;
   }
 

@@ -6,9 +6,6 @@ import mlflow
 
 from app.config import settings
 
-EXPERIMENT_NAME = "focuslens_classify"
-URL_PARAM_MAX_CHARS = 400
-
 log = logging.getLogger(__name__)
 
 
@@ -20,7 +17,7 @@ def configure() -> None:
     )
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "1")
     mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
-    mlflow.set_experiment(EXPERIMENT_NAME)
+    mlflow.set_experiment(settings.MLFLOW_EXPERIMENT_NAME)
 
 
 def _truncate(s: str, n: int) -> str:
@@ -30,7 +27,7 @@ def _truncate(s: str, n: int) -> str:
 def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
     try:
         url_full = str(inputs.get("url", ""))
-        url_param = _truncate(url_full, URL_PARAM_MAX_CHARS)
+        url_param = _truncate(url_full, settings.MLFLOW_URL_PARAM_MAX_CHARS)
         url_hash = hashlib.sha256(url_full.encode("utf-8")).hexdigest()
         nested = mlflow.active_run() is not None
         with mlflow.start_run(nested=nested):

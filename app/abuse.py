@@ -25,6 +25,7 @@ from datetime import date, datetime, timezone
 from typing import Mapping
 
 from app.config import settings
+from app.constants import LLM_PER_CALL_COST_USD
 
 
 # ---------------------------------------------------------------------------
@@ -90,19 +91,8 @@ _budget_lock = threading.Lock()
 _budget: dict = {"amount_usd": 0.0, "since": _today()}
 
 
-# Conservative per-call cost in USD per provider. Assumes ~800 input tokens
-# (prompt + goals + recent_events) + ~150 output tokens (JSON answer). Real
-# costs will vary by 10-30%; this is a budget, not an invoice.
-_PER_CALL_COST_USD: dict[str, float] = {
-    "ollama": 0.0,
-    "gemini": 0.000105,    # gemini-2.0-flash @ $0.075 in / $0.30 out per M tokens
-    "openai": 0.000210,    # gpt-4o-mini @ $0.15 in / $0.60 out per M tokens
-    "anthropic": 0.00155,  # claude haiku 4.5 @ $1 in / $5 out per M tokens
-}
-
-
 def estimated_cost_per_call(provider: str) -> float:
-    return _PER_CALL_COST_USD.get((provider or "").lower(), 0.0)
+    return LLM_PER_CALL_COST_USD.get((provider or "").lower(), 0.0)
 
 
 def check_budget() -> bool:

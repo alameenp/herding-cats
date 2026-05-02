@@ -158,3 +158,20 @@ ChromaDB self-host mode (`MEMORY_ENABLE=true`).
 Per-IP daily quota and the `$5/day` budget cap on the backend mean the
 extension can ship without auth: an anonymous user gets ~50 classifications/day
 before being asked to plug in their own key via `X-User-API-Key`.
+
+## Configuration sources of truth
+
+There are three centralised config files. Anything tunable lives in one of
+them; nothing should be hardcoded elsewhere.
+
+| File | What goes here | Examples |
+|------|----------------|----------|
+| [`app/config.py`](../app/config.py) | Backend settings — every value an operator can override via env var. Reads `.env` via `pydantic-settings`. | `LLM_PROVIDER`, `RATE_LIMIT`, `MLFLOW_EXPERIMENT_NAME`, `MEMORY_COLLECTION_NAME`, `BYO_KEY_HEADER`. |
+| [`app/constants.py`](../app/constants.py) | Backend pure-code constants — values that aren't env-tunable: enums, look-up tables, infrastructure paths the framework needs to know about. | `Classification`, `LLM_PER_CALL_COST_USD`, `GUARDED_ORIGIN_PATH_SKIP`. |
+| [`extension/lib/config.js`](../extension/lib/config.js) | Every URL, magic number, and tunable in the Chrome extension. Defaults for user-overridable things; only values for things the user can't override (timeouts, throttle, denylists). | `DEFAULT_BACKEND_URL`, `THROTTLE_WINDOW_MS`, `MAX_STORED_EVENTS`, `BYO_KEY_HEADER`. |
+
+Cross-process constants (the BYO-key header is the prominent example) are
+duplicated in `app/config.py` and `extension/lib/config.js`; we keep them
+in sync by hand and a build-time check is a future PR. Likewise
+`app/utils/url.py` holds shared backend helpers (currently `domain_of`)
+that more than one module needs.

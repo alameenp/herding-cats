@@ -6,8 +6,6 @@ from typing import Optional, Protocol, runtime_checkable
 from app.config import settings
 from app.memory.event import ClassificationEvent
 
-COLLECTION_NAME = "focuslens_memory"
-
 
 @runtime_checkable
 class MemoryStore(Protocol):
@@ -61,8 +59,10 @@ class ChromaMemoryStore:
     def __init__(
         self,
         path: Optional[str] = None,
-        collection_name: str = COLLECTION_NAME,
+        collection_name: Optional[str] = None,
     ):
+        if collection_name is None:
+            collection_name = settings.MEMORY_COLLECTION_NAME
         try:
             import chromadb
             from chromadb.config import Settings as ChromaSettings

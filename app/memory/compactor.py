@@ -1,23 +1,16 @@
 import logging
 from collections import defaultdict
 from typing import TYPE_CHECKING
-from urllib.parse import urlparse
 
 from app.llm.base import LLMProvider
 from app.memory.event import ClassificationEvent
 from app.schemas import RecentEvent
+from app.utils.url import domain_of
 
 if TYPE_CHECKING:
     from app.memory.store import MemoryStore
 
 log = logging.getLogger(__name__)
-
-
-def _domain_of(url: str) -> str:
-    try:
-        return urlparse(url).netloc or ""
-    except Exception:
-        return ""
 
 
 def _summarize_groups(
@@ -51,7 +44,7 @@ def compact_events(llm: LLMProvider, events: list[RecentEvent]) -> list[str]:
         return []
     groups: dict[tuple[str, str], list[RecentEvent]] = defaultdict(list)
     for ev in events:
-        groups[(_domain_of(ev.url), ev.classification.value)].append(ev)
+        groups[(domain_of(ev.url), ev.classification.value)].append(ev)
     summaries = _summarize_groups(llm, groups)
     return list(summaries.values())
 

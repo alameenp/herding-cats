@@ -7,27 +7,15 @@ import {
   QuotaExceededError,
   ServiceDegradedError,
 } from "./lib/api.js";
+import {
+  BADGE_COLOR_NEEDS_GOAL,
+  BADGE_TEXT_NEEDS_GOAL,
+  HOST_DENYLIST,
+  RECENT_EVENTS_FOR_REQUEST,
+  SCHEME_DENYLIST,
+  THROTTLE_WINDOW_MS,
+} from "./lib/config.js";
 import { Storage } from "./lib/storage.js";
-
-const THROTTLE_WINDOW_MS = 30_000;
-const RECENT_EVENTS_FOR_REQUEST = 5;
-
-// Schemes the extension should never try to classify.
-const SCHEME_DENYLIST = [
-  "chrome://",
-  "chrome-extension://",
-  "edge://",
-  "about:",
-  "file://",
-  "view-source:",
-  "devtools://",
-];
-
-const HOST_DENYLIST = [
-  "chrome.google.com",
-  "chromewebstore.google.com",
-  "newtab",
-];
 
 export function shouldClassifyUrl(url) {
   if (!url || typeof url !== "string") return false;
@@ -104,17 +92,16 @@ async function handleTabUpdate(tabId, tab) {
   if (!goals || goals.length === 0) {
     // Nudge the user to add a goal so the popup shows a useful empty state.
     if (chrome.action && chrome.action.setBadgeText) {
-      await chrome.action.setBadgeText({ tabId, text: "!" });
+      await chrome.action.setBadgeText({ tabId, text: BADGE_TEXT_NEEDS_GOAL });
       await chrome.action.setBadgeBackgroundColor({
         tabId,
-        color: "#7A9B7A",
+        color: BADGE_COLOR_NEEDS_GOAL,
       });
     }
     return;
   }
 
   if (shouldThrottle(tabId, tab.url, recentByTab, Date.now())) return;
-  recordClassification(tabId, tab.url, recentByTab, Date.now());
 
   const recent = await storage.getEvents();
   const body = buildRequestBody(tab, goals, recent);
@@ -122,6 +109,11 @@ async function handleTabUpdate(tabId, tab) {
   try {
     const api = await HerdingCatsAPI.fromStorage(storage);
     const result = await api.predict(body);
+
+    // Only record on success — failed predicts (network blip, 429, 503)
+    // shouldn't keep this tab silent for 30 s. The next navigation will
+    // retry immediately.
+    recordClassification(tabId, tab.url, recentByTab, Date.now());
 
     await storage.setTabResult(tabId, {
       url: tab.url,
