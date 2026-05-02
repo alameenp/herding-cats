@@ -114,16 +114,39 @@ class FocusLensClassifier:
         if not self.is_loaded():
             raise RuntimeError("classifier not loaded")
 
-        # Memory priority:
-        #   (a) client-supplied recent_events
-        #   (b) server-side ChromaDB (when MEMORY_ENABLE and self.memory loaded)
-        #   (c) no personal context
-        personal_context = ""
+        personal_context = self._build_personal_context(url, page_title, recent_events)
+        prompt = self._render_prompt(url, page_title, goals, personal_context)
+        raw, latency_ms = self._call_llm(prompt)
+        result, succeeded = self._parse_result(raw)
+        self._write_memory_if_legacy_mode(
+            url, page_title, goals, result, succeeded, recent_events
+        )
+        self._log_mlflow_async(
+            background_tasks, url, page_title, goals, result, latency_ms
+        )
+        return result
+
+    # ------------------------------------------------------------------ #
+    # Helpers. Each one does one thing and is independently unit-testable.
+    # ------------------------------------------------------------------ #
+
+    def _build_personal_context(
+        self,
+        url: str,
+        page_title: str,
+        recent_events: Optional[list[RecentEvent]],
+    ) -> str:
+        """Resolve the `$personal_context` block sent to the LLM.
+
+        Priority: (a) client-supplied recent_events, (b) server-side ChromaDB
+        when MEMORY_ENABLE and a store is loaded, (c) empty string.
+        Memory-read failures are swallowed — no context is better than 503.
+        """
         if recent_events:
-            personal_context = build_personal_context(recent_events)
-        elif settings.MEMORY_ENABLE and self.memory is not None:
+            return build_personal_context(recent_events)
+        if settings.MEMORY_ENABLE and self.memory is not None:
             try:
-                personal_context = build_personal_context_from_store(
+                return build_personal_context_from_store(
                     self.memory,
                     query=f"{url} {page_title}",
                     k=settings.MEMORY_TOP_K,
@@ -133,83 +156,117 @@ class FocusLensClassifier:
                     "memory_read_failed dep=chromadb op=query exc=%s",
                     type(e).__name__,
                 )
+        return ""
 
+    def _render_prompt(
+        self,
+        url: str,
+        page_title: str,
+        goals: list[str],
+        personal_context: str,
+    ) -> str:
         goals_formatted = "\n".join("- " + g for g in goals)
-        prompt = self.template.safe_substitute(
+        return self.template.safe_substitute(
             goals=goals_formatted,
             url=url,
             page_title=page_title,
             personal_context=personal_context,
         )
 
+    def _call_llm(self, prompt: str) -> tuple[str, float]:
+        """Run one LLM round-trip. Returns (raw_text, latency_ms).
+
+        A failure here is an availability problem — propagate as
+        LLMUnavailable so /predict can return 503. Parse failures are a
+        different concern, handled in `_parse_result`.
+        """
         start = time.perf_counter()
-        # 1) LLM call: a failure here is an availability problem and must
-        #    propagate so /predict can return 503. Don't log to MLflow on this
-        #    path — there's no result to record.
         try:
-            raw = self.llm.generate(prompt).text
+            raw = self.llm.generate(prompt, temperature=settings.LLM_TEMPERATURE).text
         except Exception as e:
             log.warning(
                 "llm_generate_failed dep=llm op=generate exc=%s",
                 type(e).__name__,
             )
             raise LLMUnavailable(str(e)) from e
+        latency_ms = (time.perf_counter() - start) * 1000.0
+        return raw, latency_ms
 
-        # 2) Response-parsing failure is a different problem — the LLM
-        #    answered but produced unusable output. Fall back to NEUTRAL so
-        #    the user still gets a response.
-        succeeded = False
+    def _parse_result(self, raw: str) -> tuple[dict, bool]:
+        """Parse the LLM's response. Returns (result_dict, succeeded).
+
+        On failure, returns a NEUTRAL fallback so the user still gets a
+        response — the LLM did its job (it answered), it just answered badly.
+        """
         try:
-            result = _normalize(_extract_json(raw))
-            succeeded = True
+            return _normalize(_extract_json(raw)), True
         except Exception as e:
             log.warning(
                 "llm_response_parse_failed dep=llm op=parse exc=%s",
                 type(e).__name__,
             )
-            result = {
+            fallback = {
                 "classification": Classification.NEUTRAL.value,
                 "matched_goal": None,
                 "confidence": 0.0,
                 "reason": f"classifier_error: {type(e).__name__}",
                 "prompt_version": settings.PROMPT_VERSION,
             }
-        latency_ms = (time.perf_counter() - start) * 1000.0
+            return fallback, False
 
-        # Server-side memory write only happens when the legacy ChromaDB
-        # path is active. Client-side mode owns its own storage.
-        if (
-            succeeded
-            and not recent_events
-            and settings.MEMORY_ENABLE
-            and self.memory is not None
-        ):
-            try:
-                self.memory.add(
-                    ClassificationEvent(
-                        url=url,
-                        domain=_domain_of(url),
-                        page_title=page_title,
-                        goals=goals,
-                        classification=result["classification"],
-                        matched_goal=result["matched_goal"],
-                        confidence=result["confidence"],
-                    )
+    def _write_memory_if_legacy_mode(
+        self,
+        url: str,
+        page_title: str,
+        goals: list[str],
+        result: dict,
+        succeeded: bool,
+        recent_events: Optional[list[RecentEvent]],
+    ) -> None:
+        """Persist the classification to server-side memory only when the
+        legacy ChromaDB path is active. Client-side mode owns its own
+        storage and skips this entirely."""
+        if not succeeded:
+            return
+        if recent_events:
+            return
+        if not (settings.MEMORY_ENABLE and self.memory is not None):
+            return
+        try:
+            self.memory.add(
+                ClassificationEvent(
+                    url=url,
+                    domain=_domain_of(url),
+                    page_title=page_title,
+                    goals=goals,
+                    classification=result["classification"],
+                    matched_goal=result["matched_goal"],
+                    confidence=result["confidence"],
                 )
-            except Exception as e:
-                log.warning(
-                    "memory_write_failed dep=chromadb op=add_event exc=%s",
-                    type(e).__name__,
-                )
+            )
+        except Exception as e:
+            log.warning(
+                "memory_write_failed dep=chromadb op=add_event exc=%s",
+                type(e).__name__,
+            )
 
+    def _log_mlflow_async(
+        self,
+        background_tasks: Optional[BackgroundTasks],
+        url: str,
+        page_title: str,
+        goals: list[str],
+        result: dict,
+        latency_ms: float,
+    ) -> None:
+        """Hand the classification to MLflow without ever breaking inference.
+        log_classification swallows its own errors; this extra try is for the
+        rarer failure mode of not even being able to invoke the function."""
         log_args = (
             {"url": url, "page_title": page_title, "goals": goals},
             result,
             latency_ms,
         )
-        # Belt-and-braces: log_classification swallows its own exceptions,
-        # but if the function itself can't be invoked (e.g. patched in tests,
-        # import-time error in a future refactor), we must not break inference.
         try:
             if background_tasks is not None:
                 background_tasks.add_task(mlflow_logger.log_classification, *log_args)
@@ -220,7 +277,6 @@ class FocusLensClassifier:
                 "mlflow_log_failed dep=mlflow op=log_classification exc=%s",
                 type(e).__name__,
             )
-        return result
 
 
 classifier = FocusLensClassifier()

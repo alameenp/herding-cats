@@ -17,8 +17,9 @@ class Settings(BaseSettings):
     OLLAMA_URL: str = "http://localhost:11434"
     MLFLOW_TRACKING_URI: str = "file:./mlruns"
     MODEL_NAME: str = "llama3.2:3b"
-    PROMPT_VERSION: str = "v1"
-    PROMPT_PATH: str = "prompts/classify_v1.txt"
+    # Round-1 eval winner — see eval/RESULTS.md.
+    PROMPT_VERSION: str = "v2"
+    PROMPT_PATH: str = "prompts/classify_v2.txt"
 
     CORS_ALLOWED_ORIGINS: list[str] = Field(
         default_factory=lambda: ["chrome-extension://*", "http://localhost:*"]
@@ -28,6 +29,10 @@ class Settings(BaseSettings):
     # Generic timeout (s) for cloud LLM SDK calls (Anthropic/OpenAI/Gemini).
     # Ollama uses OLLAMA_TIMEOUT_S above.
     LLM_TIMEOUT_S: float = 60.0
+    # Sampling temperature passed to every provider's generate(). 0.0 makes
+    # eval runs reproducible; production keeps the per-provider default of
+    # 0.2 unless overridden here.
+    LLM_TEMPERATURE: float = 0.2
     # Default 5s for everything that isn't an LLM call (MLflow, etc.).
     HTTP_DEFAULT_TIMEOUT_S: float = 5.0
 
