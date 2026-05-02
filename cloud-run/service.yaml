@@ -1,0 +1,59 @@
+# Knative Service spec for `gcloud run services replace`. Most settings can
+# also be passed as flags to `gcloud run deploy` (see scripts/deploy.sh) —
+# this file is the source of truth when you want to keep the spec in git.
+#
+# Replace `PROJECT_ID` and `IMAGE_TAG` before applying. The repo's deploy
+# script uses `--source .` and lets Cloud Build pick the image, so this file
+# is mainly for reference and for reviewers who want to see the full shape.
+
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: herding-cats-api
+  annotations:
+    run.googleapis.com/launch-stage: GA
+
+spec:
+  template:
+    metadata:
+      annotations:
+        # Stay warm-ish but don't pay for an always-on minimum during the
+        # student-project phase. Bump minScale once we want sub-cold-start
+        # latency.
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "10"
+        # Off — quota and budget caps are per-instance and only useful when
+        # CPU is allocated for the whole request lifecycle.
+        run.googleapis.com/cpu-throttling: "false"
+    spec:
+      containerConcurrency: 100
+      timeoutSeconds: 60
+      containers:
+        - image: gcr.io/PROJECT_ID/herding-cats-api:IMAGE_TAG
+          ports:
+            - containerPort: 8000
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - name: LLM_PROVIDER
+              value: gemini
+            - name: GEMINI_MODEL
+              value: gemini-2.0-flash
+            - name: RATE_LIMIT
+              value: 60/minute
+            - name: DAILY_QUOTA_PER_IP
+              value: "50"
+            - name: DAILY_LLM_BUDGET_USD
+              value: "5.0"
+            - name: ALLOWED_ORIGINS_REGEX
+              value: ^(chrome-extension://.*|http://localhost:.*|https://.*\.run\.app)$
+            - name: CORS_ALLOWED_ORIGINS
+              value: chrome-extension://*,http://localhost:*
+            - name: MEMORY_ENABLE
+              value: "false"
+            - name: MLFLOW_TRACKING_URI
+              value: file:./mlruns
+            # GEMINI_API_KEY is wired separately from Secret Manager — see
+            # docs/deploy.md.

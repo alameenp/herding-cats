@@ -13,7 +13,7 @@ from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
-from app import mlflow_logger
+from app import abuse, mlflow_logger
 from app.config import settings
 from app.goals.aggregator import collect_goals
 from app.goals.base import Goal, UserContext
@@ -97,6 +97,34 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# Origin guard — defence-in-depth against random web pages calling our
+# anonymous /predict endpoint. CORS already blocks browser-side reads, but a
+# server-to-server forwarder could still route browser-faked requests
+# through. Pattern is empty by default (off) so dev and tests aren't
+# affected. The Cloud Run deploy script sets the production regex.
+_GUARDED_ORIGIN_PATH_SKIP = {"/", "/health", "/healthz", "/metrics"}
+
+
+@app.middleware("http")
+async def origin_guard(request: Request, call_next):
+    pattern = settings.ALLOWED_ORIGINS_REGEX
+    if not pattern:
+        return await call_next(request)
+    if request.url.path in _GUARDED_ORIGIN_PATH_SKIP:
+        return await call_next(request)
+    origin = request.headers.get("origin")
+    # Server-to-server callers (curl, smoke tests, internal services) usually
+    # send no Origin — let them through. Browser callers always send it.
+    if origin is None:
+        return await call_next(request)
+    if not re.match(pattern, origin):
+        return JSONResponse(
+            status_code=403, content={"detail": "origin not allowed"}
+        )
+    return await call_next(request)
+
+
 # Prometheus /metrics — instruments request counts/latency by handler.
 Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 
@@ -157,6 +185,10 @@ def _resolve_goal_titles(request: PredictRequest) -> list[str]:
     return [g.title for g in collect_goals(ctx, enabled=providers)]
 
 
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
 @app.post("/predict", response_model=PredictResponse)
 @limiter.limit(settings.RATE_LIMIT or "100000/minute")
 def predict(
@@ -170,8 +202,32 @@ def predict(
     if not classifier.check_llm():
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
+    byo = abuse.is_byo_key_request(request.headers)
+    ip = _client_ip(request)
+
+    # Quota check (anonymous users only). Increment up-front so concurrent
+    # requests can't slip past the cap; roll back if the LLM call fails.
+    if not byo and not abuse.check_and_increment_quota(
+        ip, settings.DAILY_QUOTA_PER_IP
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="daily quota exceeded — bring your own API key for unlimited use",
+        )
+
+    # Hard cap on estimated daily spend (instance-wide). BYO-key users still
+    # bypass — they're paying their own LLM bill.
+    if not byo and not abuse.check_budget():
+        if not byo:
+            abuse.decrement_quota(ip)
+        raise HTTPException(
+            status_code=503, detail="service paused — daily budget reached"
+        )
+
     goal_titles = _resolve_goal_titles(body)
     if not goal_titles:
+        if not byo:
+            abuse.decrement_quota(ip)
         raise HTTPException(
             status_code=422,
             detail="no goals available — pass `goals` or configure a provider",
@@ -186,7 +242,14 @@ def predict(
             recent_events=body.recent_events,
         )
     except LLMUnavailable as e:
+        if not byo:
+            abuse.decrement_quota(ip)
         raise HTTPException(status_code=503, detail=f"LLM unavailable: {e}")
+
+    # Success — count toward the per-instance budget. Quota was already
+    # incremented before the LLM call.
+    if not byo:
+        abuse.add_to_budget(abuse.estimated_cost_per_call(settings.LLM_PROVIDER))
 
     return PredictResponse(
         classification=result["classification"],
@@ -209,9 +272,31 @@ def compact_endpoint(
     if not classifier.check_llm():
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
+    byo = abuse.is_byo_key_request(request.headers)
+    ip = _client_ip(request)
+
+    if not byo and not abuse.check_and_increment_quota(
+        ip, settings.DAILY_QUOTA_PER_IP
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="daily quota exceeded — bring your own API key for unlimited use",
+        )
+    if not byo and not abuse.check_budget():
+        abuse.decrement_quota(ip)
+        raise HTTPException(
+            status_code=503, detail="service paused — daily budget reached"
+        )
+
     start = time.perf_counter()
     summaries = compact_events(classifier.llm, body.events)
     latency_ms = (time.perf_counter() - start) * 1000.0
+
+    if not byo:
+        # /compact may issue several LLM calls (one per group). Charge a
+        # conservative upper bound — one per resulting summary.
+        per_call = abuse.estimated_cost_per_call(settings.LLM_PROVIDER)
+        abuse.add_to_budget(per_call * max(1, len(summaries)))
 
     background_tasks.add_task(
         mlflow_logger.log_compact,
