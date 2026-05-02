@@ -29,6 +29,10 @@ mlruns/
 .idea/
 .vscode/
 
+# Node (Chrome extension dev deps)
+node_modules/
+package-lock.json
+
 # Claude
 .claude/worktrees/
 CODE_REVIEW.md

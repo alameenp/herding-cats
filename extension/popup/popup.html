@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=360" />
+    <title>Herding Cats</title>
+    <!--
+      Vanilla CSS instead of Tailwind CDN. MV3's content_security_policy
+      forbids loading remote scripts into extension pages, so the Tailwind
+      Play CDN won't work here. The styles below match the design system:
+      cream #FAF8F4, sage #7A9B7A, system font, flat surfaces.
+    -->
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <span class="wordmark">Herding Cats</span>
+      <label class="toggle" title="Pause classification">
+        <input type="checkbox" id="enabled" checked />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <main id="root" class="state-loading">
+      <p class="muted" id="loading">Loading...</p>
+
+      <section id="result" hidden>
+        <div class="classification" id="classification">NEUTRAL</div>
+        <p class="reason" id="reason"></p>
+        <p class="matched-goal muted" id="matchedGoal" hidden>
+          matched goal: <span id="matchedGoalText"></span>
+        </p>
+      </section>
+
+      <section id="empty-no-goals" hidden>
+        <p>Add a goal to start.</p>
+        <button class="primary" data-open-options="goals">
+          Set today's goals
+        </button>
+      </section>
+
+      <section id="empty-offline" hidden>
+        <p>Service offline. Try again in a minute.</p>
+      </section>
+
+      <section id="empty-disabled" hidden>
+        <p class="muted">Classification is paused.</p>
+      </section>
+
+      <section id="empty-no-result" hidden>
+        <p class="muted">No classification yet for this tab.</p>
+        <p class="muted small">Reload the page to try again.</p>
+      </section>
+
+      <section id="error-quota" hidden>
+        <p>Daily quota reached.</p>
+        <p class="muted small">
+          Add your own API key in Settings to keep going.
+        </p>
+        <button class="primary" data-open-options="settings">Settings</button>
+      </section>
+
+      <section id="error-degraded" hidden>
+        <p>Service paused — daily budget reached.</p>
+        <p class="muted small">Try again tomorrow.</p>
+      </section>
+    </main>
+
+    <footer class="links">
+      <button class="link" data-open-options="goals">Goals</button>
+      <button class="link" data-open-options="stats">Stats</button>
+      <button class="link" data-open-options="settings">Settings</button>
+    </footer>
+
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

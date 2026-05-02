@@ -121,3 +121,40 @@ See [`.env.example`](../.env.example) and [`app/config.py`](../app/config.py). N
 - `MEMORY_ENABLE` (off by default) — server-side ChromaDB. Client-side `recent_events` always wins.
 - `RATE_LIMIT` (default `60/minute` per IP; empty disables).
 - `LLM_TIMEOUT_S` / `OLLAMA_TIMEOUT_S` / `HTTP_DEFAULT_TIMEOUT_S` — every external call has a timeout.
+
+## Chrome extension
+
+Source lives in [`extension/`](../extension/) — vanilla MV3, no build step.
+Setup and dev workflow are in the extension's own [README](../extension/README.md).
+
+```
+extension/
+  manifest.json          MV3 manifest (with stable dev `key` so the
+                         extension ID doesn't drift across reloads)
+  service_worker.js      tabs.onUpdated -> /predict; throttles same
+                         (tab, url) for 30 s; caches the latest result
+                         per tab in chrome.storage.local
+  lib/
+    api.js               HerdingCatsAPI client. Throws QuotaExceededError
+                         on 429 and ServiceDegradedError on 503 so the
+                         popup can render the right empty state.
+    storage.js           chrome.storage.local wrapper. Caps the events
+                         array at 200 entries (oldest evicted) so the
+                         recent_events sent to /predict stays bounded.
+  popup/                 360px popup, vanilla CSS, design-system colours
+                         (cream + sage). Reactive to storage changes.
+  options/               Goals (textarea), backend URL + BYO key, recent
+                         activity list. Tab routing via ?tab=... so the
+                         popup links can deep-link to a section.
+  tests/                 Vitest unit tests against pure logic (URL filter,
+                         throttle, request builder, storage round-trips).
+```
+
+The extension owns the user's history (in `chrome.storage.local`) and sends
+the last five events as `recent_events` on every `/predict` call. The backend
+stays stateless — the only persistence on the server side is the opt-in
+ChromaDB self-host mode (`MEMORY_ENABLE=true`).
+
+Per-IP daily quota and the `$5/day` budget cap on the backend mean the
+extension can ship without auth: an anonymous user gets ~50 classifications/day
+before being asked to plug in their own key via `X-User-API-Key`.

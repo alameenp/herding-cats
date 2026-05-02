@@ -1,0 +1,145 @@
+:root {
+  --bg: #faf8f4;
+  --surface: #f3efe7;
+  --text: #2c2a26;
+  --muted: #7a766e;
+  --sage: #7a9b7a;
+  --sage-dark: #5d7a5d;
+  --warn: #b8704a;
+  --border: #e3ddd0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
+  font-size: 14px;
+  width: 360px;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 320px;
+  max-height: 480px;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.wordmark {
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+
+.toggle {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+  cursor: pointer;
+}
+.toggle input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.slider {
+  position: absolute;
+  inset: 0;
+  background: #ccc6b9;
+  border-radius: 20px;
+  transition: background 0.15s;
+}
+.slider::before {
+  content: "";
+  position: absolute;
+  height: 16px;
+  width: 16px;
+  left: 2px;
+  top: 2px;
+  background: white;
+  border-radius: 50%;
+  transition: transform 0.15s;
+}
+.toggle input:checked + .slider {
+  background: var(--sage);
+}
+.toggle input:checked + .slider::before {
+  transform: translateX(16px);
+}
+
+main {
+  flex: 1;
+  padding: 24px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  text-align: center;
+}
+
+.classification {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+}
+.classification[data-cls="PRODUCTIVE"] { color: var(--sage-dark); }
+.classification[data-cls="NEUTRAL"] { color: var(--muted); }
+.classification[data-cls="OFF-TRACK"] { color: var(--warn); }
+
+.reason {
+  margin: 0 0 12px;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.matched-goal {
+  margin: 0;
+  font-size: 12px;
+}
+
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+
+.primary {
+  background: var(--sage);
+  color: white;
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  margin-top: 12px;
+}
+.primary:hover { background: var(--sage-dark); }
+
+footer.links {
+  display: flex;
+  border-top: 1px solid var(--border);
+}
+.link {
+  flex: 1;
+  background: transparent;
+  border: 0;
+  padding: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.link:hover { color: var(--text); background: var(--surface); }

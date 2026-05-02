@@ -1,0 +1,164 @@
+// MV3 background service worker. Listens for tab navigations and calls the
+// backend to classify the page. Pure logic (URL filter, throttle, request
+// builder) is exported so the tests can hit it without a real worker context.
+
+import {
+  HerdingCatsAPI,
+  QuotaExceededError,
+  ServiceDegradedError,
+} from "./lib/api.js";
+import { Storage } from "./lib/storage.js";
+
+const THROTTLE_WINDOW_MS = 30_000;
+const RECENT_EVENTS_FOR_REQUEST = 5;
+
+// Schemes the extension should never try to classify.
+const SCHEME_DENYLIST = [
+  "chrome://",
+  "chrome-extension://",
+  "edge://",
+  "about:",
+  "file://",
+  "view-source:",
+  "devtools://",
+];
+
+const HOST_DENYLIST = [
+  "chrome.google.com",
+  "chromewebstore.google.com",
+  "newtab",
+];
+
+export function shouldClassifyUrl(url) {
+  if (!url || typeof url !== "string") return false;
+  if (!/^https?:\/\//i.test(url)) return false;
+  for (const scheme of SCHEME_DENYLIST) {
+    if (url.startsWith(scheme)) return false;
+  }
+  try {
+    const u = new URL(url);
+    if (HOST_DENYLIST.includes(u.hostname)) return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+// Throttle helper. `recent` is a Map<tabId, {url, ts}>. Returns true if the
+// caller should skip classification because the same (tab, url) was just done.
+export function shouldThrottle(tabId, url, recent, now, windowMs = THROTTLE_WINDOW_MS) {
+  const entry = recent.get(tabId);
+  if (!entry) return false;
+  if (entry.url !== url) return false;
+  return now - entry.ts < windowMs;
+}
+
+export function recordClassification(tabId, url, recent, now) {
+  recent.set(tabId, { url, ts: now });
+}
+
+export function buildRequestBody(tab, goals, recentEvents) {
+  return {
+    url: tab.url,
+    page_title: tab.title || tab.url,
+    goals,
+    recent_events: (recentEvents || [])
+      .slice(-RECENT_EVENTS_FOR_REQUEST)
+      .map((e) => ({
+        url: e.url,
+        page_title: e.page_title,
+        classification: e.classification,
+        reasoning: e.reasoning || null,
+        timestamp: e.timestamp,
+      })),
+  };
+}
+
+// In-memory throttle map. Service workers can be evicted; if that happens the
+// map resets, which is fine — at worst we re-classify once.
+const recentByTab = new Map();
+
+// Top-level guard so the test harness can import this module without
+// registering listeners against a non-existent chrome.* runtime.
+if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+    if (changeInfo.status !== "complete") return;
+    handleTabUpdate(tabId, tab).catch((err) => {
+      console.warn("[herding-cats] tab update handler failed", err);
+    });
+  });
+
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    recentByTab.delete(tabId);
+    new Storage().clearTabResult(tabId).catch(() => {});
+  });
+}
+
+async function handleTabUpdate(tabId, tab) {
+  if (!shouldClassifyUrl(tab.url)) return;
+
+  const storage = new Storage();
+  if (!(await storage.isEnabled())) return;
+
+  const goals = await storage.getGoals();
+  if (!goals || goals.length === 0) {
+    // Nudge the user to add a goal so the popup shows a useful empty state.
+    if (chrome.action && chrome.action.setBadgeText) {
+      await chrome.action.setBadgeText({ tabId, text: "!" });
+      await chrome.action.setBadgeBackgroundColor({
+        tabId,
+        color: "#7A9B7A",
+      });
+    }
+    return;
+  }
+
+  if (shouldThrottle(tabId, tab.url, recentByTab, Date.now())) return;
+  recordClassification(tabId, tab.url, recentByTab, Date.now());
+
+  const recent = await storage.getEvents();
+  const body = buildRequestBody(tab, goals, recent);
+
+  try {
+    const api = await HerdingCatsAPI.fromStorage(storage);
+    const result = await api.predict(body);
+
+    await storage.setTabResult(tabId, {
+      url: tab.url,
+      title: tab.title || "",
+      result,
+      ts: Date.now(),
+    });
+    await storage.addEvent({
+      url: tab.url,
+      page_title: tab.title || tab.url,
+      classification: result.classification,
+      reasoning: result.reason,
+      timestamp: new Date().toISOString(),
+    });
+
+    if (chrome.action && chrome.action.setBadgeText) {
+      await chrome.action.setBadgeText({ tabId, text: "" });
+    }
+  } catch (err) {
+    if (err instanceof QuotaExceededError) {
+      await storage.setTabResult(tabId, {
+        url: tab.url,
+        title: tab.title || "",
+        error: "quota",
+        ts: Date.now(),
+      });
+    } else if (err instanceof ServiceDegradedError) {
+      await storage.setTabResult(tabId, {
+        url: tab.url,
+        title: tab.title || "",
+        error: "degraded",
+        ts: Date.now(),
+      });
+    } else {
+      // Network blip or unexpected error — log and move on. No retry: the
+      // next navigation will trigger another attempt.
+      console.warn("[herding-cats] predict failed", err);
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "herding-cats-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome extension for Herding Cats — classifies the active tab against today's goals.",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "vitest": "^2.1.0"
+  }
+}
