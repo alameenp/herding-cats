@@ -37,8 +37,7 @@ this manifest). See "Stable extension ID" below.
 
 ### Switch backend URL
 
-The extension defaults to the production Cloud Run deployment defined in
-[`lib/api.js`](lib/api.js). To point at a local FastAPI instance:
+For per-user override (no rebuild), use the options page:
 
 1. Run the backend at `http://localhost:8000` (the `host_permissions` already
    covers it).
@@ -47,6 +46,12 @@ The extension defaults to the production Cloud Run deployment defined in
    connection** — you should see "Connected.".
 
 To go back to production, blank the URL field and save.
+
+To change the *default* backend URL the extension ships pointing at — and
+every other URL, magic number, or tunable — edit
+[`lib/config.js`](lib/config.js). **That is the only file in the extension
+where a URL or constant is set.** Don't hardcode in another file; if you
+do, please move it back here.
 
 ### Run tests
 

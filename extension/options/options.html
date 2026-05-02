@@ -31,11 +31,12 @@
       <section id="tab-settings" class="panel" hidden>
         <h2>Backend</h2>
         <label for="backendUrl">URL</label>
-        <input
-          id="backendUrl"
-          type="url"
-          placeholder="https://herding-cats-api-...run.app"
-        />
+        <!--
+          Placeholder is set from JS to the production default in
+          extension/lib/config.js (DEFAULT_BACKEND_URL) so this HTML stays
+          out of the URL-source-of-truth conversation.
+        -->
+        <input id="backendUrl" type="url" />
 
         <label for="userApiKey">Your API key (optional)</label>
         <p class="muted small">

@@ -4,6 +4,7 @@ from typing import Optional
 import requests
 
 from app.config import settings
+from app.constants import LINEAR_GRAPHQL_URL
 from app.goals.base import Goal, UserContext, register
 
 
@@ -20,7 +21,7 @@ def _parse_iso(s: Optional[str]) -> Optional[datetime]:
 class LinearProvider:
     """Pulls assigned, not-yet-done Linear issues via the GraphQL API."""
 
-    GRAPHQL_URL = "https://api.linear.app/graphql"
+    GRAPHQL_URL = LINEAR_GRAPHQL_URL
     REQUEST_TIMEOUT_S = 10.0
     QUERY = """
         query {

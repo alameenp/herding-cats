@@ -5,6 +5,8 @@
 // MV3 chrome.storage.local methods return promises natively when called
 // without a callback, so no manual promisification is needed.
 
+import { MAX_STORED_EVENTS } from "./config.js";
+
 export const KEYS = {
   EVENTS: "events",
   GOALS: "goals",
@@ -13,7 +15,9 @@ export const KEYS = {
   TAB_RESULTS: "tabResults",
 };
 
-export const MAX_EVENTS = 200;
+// Re-export so existing tests keep importing it from here. Canonical home
+// is lib/config.js (MAX_STORED_EVENTS).
+export const MAX_EVENTS = MAX_STORED_EVENTS;
 
 const DEFAULT_SETTINGS = {
   backendUrl: "",

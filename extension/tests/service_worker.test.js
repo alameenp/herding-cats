@@ -6,6 +6,7 @@ import {
   recordClassification,
   buildRequestBody,
 } from "../service_worker.js";
+import { THROTTLE_WINDOW_MS } from "../lib/config.js";
 
 describe("shouldClassifyUrl", () => {
   it("accepts http and https URLs", () => {
@@ -46,14 +47,14 @@ describe("throttle", () => {
     const m = new Map();
     recordClassification(1, "https://x", m, 0);
     expect(shouldThrottle(1, "https://x", m, 5_000)).toBe(true);
-    expect(shouldThrottle(1, "https://x", m, 29_999)).toBe(true);
+    expect(shouldThrottle(1, "https://x", m, THROTTLE_WINDOW_MS - 1)).toBe(true);
   });
 
   it("does not throttle past the window", () => {
     const m = new Map();
     recordClassification(1, "https://x", m, 0);
-    expect(shouldThrottle(1, "https://x", m, 30_000)).toBe(false);
-    expect(shouldThrottle(1, "https://x", m, 60_000)).toBe(false);
+    expect(shouldThrottle(1, "https://x", m, THROTTLE_WINDOW_MS)).toBe(false);
+    expect(shouldThrottle(1, "https://x", m, THROTTLE_WINDOW_MS * 2)).toBe(false);
   });
 
   it("does not throttle if the tab navigates to a different url", () => {

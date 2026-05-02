@@ -1,4 +1,5 @@
-import { HerdingCatsAPI, DEFAULT_BACKEND_URL } from "../lib/api.js";
+import { HerdingCatsAPI } from "../lib/api.js";
+import { DEFAULT_BACKEND_URL } from "../lib/config.js";
 import { Storage } from "../lib/storage.js";
 
 const TABS = ["goals", "settings", "stats"];

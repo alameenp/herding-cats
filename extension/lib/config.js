@@ -1,0 +1,102 @@
+// Single source of truth for every URL, magic number, and tunable in the
+// Chrome extension. Never hardcode in another file — if you find yourself
+// adding a literal somewhere else under extension/, move it here first.
+//
+// The runtime override path is the options page (Settings tab → Backend
+// URL / X-User-API-Key), which writes into chrome.storage.local. Constants
+// in this file are the *defaults* for anything the user can override and
+// the *only* values for anything they can't (timeouts, throttle window,
+// denylists). The backend mirror of any cross-process constant
+// (BYO_KEY_HEADER) is in app/config.py — keep them in sync by hand for now;
+// a build-time check is a future PR.
+
+// ---------------------------------------------------------------------------
+// Backend URLs
+// ---------------------------------------------------------------------------
+
+// Production deployment. The Chrome Web Store build ships pointing here.
+export const BACKEND_URL_PROD =
+  "https://herding-cats-api-mlops-group-project.us-central1.run.app";
+
+// Local FastAPI when running the backend on your laptop.
+export const BACKEND_URL_LOCAL = "http://localhost:8000";
+
+// What the API client falls back to when the user hasn't set a custom URL.
+export const DEFAULT_BACKEND_URL = BACKEND_URL_PROD;
+
+// ---------------------------------------------------------------------------
+// Networking
+// ---------------------------------------------------------------------------
+
+// AbortController deadline for any single backend request. Generous so
+// cold-start Cloud Run revisions (~3-5 s) and slow LLM calls don't cause
+// false failures, but tight enough that a hung server doesn't lock the
+// service worker forever.
+export const REQUEST_TIMEOUT_MS = 30_000;
+
+// ---------------------------------------------------------------------------
+// Service worker throttle
+// ---------------------------------------------------------------------------
+
+// How long to skip re-classifying the same (tab, URL) pair after a
+// successful predict. Stops one tab from re-spamming /predict on every
+// SPA route change.
+export const THROTTLE_WINDOW_MS = 30_000;
+
+// Cap on how many recent client-side events the service worker ships in
+// each /predict request body. Backend pydantic schema also caps at 20;
+// keep this ≤ that.
+export const RECENT_EVENTS_FOR_REQUEST = 5;
+
+// ---------------------------------------------------------------------------
+// Storage caps
+// ---------------------------------------------------------------------------
+
+// Hard cap on the chrome.storage.local events array. Oldest entries are
+// evicted FIFO so the array never grows unbounded.
+export const MAX_STORED_EVENTS = 200;
+
+// ---------------------------------------------------------------------------
+// URL classification rules
+// ---------------------------------------------------------------------------
+
+// Schemes the extension should never try to classify. Browser-internal
+// pages and local files don't have user-meaningful "topics" and shouldn't
+// burn quota.
+export const SCHEME_DENYLIST = [
+  "chrome://",
+  "chrome-extension://",
+  "edge://",
+  "about:",
+  "file://",
+  "view-source:",
+  "devtools://",
+];
+
+// Hosts to skip even when the scheme is http(s). The Chrome Web Store is
+// here because clicking around it shouldn't hit our backend.
+// (Previously contained "newtab" — removed because the chrome:// scheme
+// filter already catches it.)
+export const HOST_DENYLIST = [
+  "chrome.google.com",
+  "chromewebstore.google.com",
+];
+
+// ---------------------------------------------------------------------------
+// UI
+// ---------------------------------------------------------------------------
+
+// Badge shown on the toolbar icon when the user has no goals set so the
+// extension can't classify anything. Matches the design-system sage so
+// the badge doesn't look like an error state.
+export const BADGE_COLOR_NEEDS_GOAL = "#7A9B7A";
+export const BADGE_TEXT_NEEDS_GOAL = "!";
+
+// ---------------------------------------------------------------------------
+// Cross-process constants
+// ---------------------------------------------------------------------------
+
+// Header that flags BYO-key requests. MUST match settings.BYO_KEY_HEADER
+// on the backend (app/config.py). Out-of-sync values silently route
+// users into the rate-limited free tier.
+export const BYO_KEY_HEADER = "X-User-API-Key";

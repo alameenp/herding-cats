@@ -190,3 +190,42 @@ def test_budget_check_resets_on_new_day(predict_client, monkeypatch):
     real_today = abuse._today()
     monkeypatch.setattr(abuse, "_today", lambda: real_today + timedelta(days=1))
     assert _post_predict(predict_client).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# 7. LLM failure path: quota and budget must roll back so a 503 doesn't
+# silently consume one of the user's daily classifications or the instance
+# spend cap.
+# ---------------------------------------------------------------------------
+
+
+def test_quota_decrements_on_llm_failure(predict_client, monkeypatch):
+    """If the LLM call raises, /predict returns 503 AND the quota counter
+    rolls back AND the budget counter doesn't move. Otherwise an outage
+    chips away at every active user's daily allowance."""
+    monkeypatch.setattr("app.main.settings.DAILY_QUOTA_PER_IP", 5)
+    monkeypatch.setattr("app.main.settings.LLM_PROVIDER", "anthropic")
+
+    # Make the LLM raise on every call so classify() raises LLMUnavailable.
+    classifier.llm.generate.side_effect = ConnectionError("simulated outage")
+
+    budget_before = abuse.current_budget_usd()
+    r = _post_predict(predict_client)
+    assert r.status_code == 503
+    assert "LLM unavailable" in r.json()["detail"]
+
+    # Budget never grew — we only charge after a successful call.
+    assert abuse.current_budget_usd() == budget_before
+
+    # Quota counter is back at zero — user can still make 5 requests today.
+    classifier.llm.generate.side_effect = None  # restore for follow-up calls
+    classifier.llm.generate.return_value = LLMResponse(
+        text='{"classification":"NEUTRAL","matched_goal":null,"confidence":0.5,"reason":"r"}',
+        model="m",
+        latency_ms=1.0,
+    )
+    for i in range(5):
+        ok = _post_predict(predict_client)
+        assert ok.status_code == 200, f"call #{i + 1} after rollback should succeed"
+    # 6th call hits the cap.
+    assert _post_predict(predict_client).status_code == 429

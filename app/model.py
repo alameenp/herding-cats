@@ -3,7 +3,6 @@ import logging
 import time
 from string import Template
 from typing import Optional
-from urllib.parse import urlparse
 
 from fastapi import BackgroundTasks
 
@@ -19,6 +18,7 @@ from app.memory.retriever import (
 )
 from app.memory.store import MemoryStore
 from app.schemas import RecentEvent
+from app.utils.url import domain_of
 
 log = logging.getLogger(__name__)
 
@@ -61,13 +61,6 @@ def _normalize(parsed: dict) -> dict:
         "reason": str(parsed.get("reason", "")).strip(),
         "prompt_version": settings.PROMPT_VERSION,
     }
-
-
-def _domain_of(url: str) -> str:
-    try:
-        return urlparse(url).netloc or ""
-    except Exception:
-        return ""
 
 
 class FocusLensClassifier:
@@ -236,7 +229,7 @@ class FocusLensClassifier:
             self.memory.add(
                 ClassificationEvent(
                     url=url,
-                    domain=_domain_of(url),
+                    domain=domain_of(url),
                     page_title=page_title,
                     goals=goals,
                     classification=result["classification"],
