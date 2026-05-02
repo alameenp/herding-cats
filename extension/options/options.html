@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Herding Cats Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Herding Cats</h1>
+
+      <nav class="tabs">
+        <button class="tab" data-tab="goals">Goals</button>
+        <button class="tab" data-tab="settings">Settings</button>
+        <button class="tab" data-tab="stats">Stats</button>
+      </nav>
+
+      <section id="tab-goals" class="panel" hidden>
+        <h2>Today's goals</h2>
+        <p class="muted">One goal per line. Keep it short.</p>
+        <textarea
+          id="goals"
+          rows="8"
+          placeholder="Finish ARIMA homework&#10;Review ML paper"
+        ></textarea>
+        <button class="primary" id="saveGoals">Save</button>
+        <p class="status" id="goalsStatus"></p>
+      </section>
+
+      <section id="tab-settings" class="panel" hidden>
+        <h2>Backend</h2>
+        <label for="backendUrl">URL</label>
+        <input
+          id="backendUrl"
+          type="url"
+          placeholder="https://herding-cats-api-...run.app"
+        />
+
+        <label for="userApiKey">Your API key (optional)</label>
+        <p class="muted small">
+          Bypasses the daily quota. Pass any non-empty value for now; the
+          backend doesn't validate it yet.
+        </p>
+        <input id="userApiKey" type="password" placeholder="sk-..." />
+
+        <div class="row">
+          <button class="primary" id="saveSettings">Save</button>
+          <button id="testConnection">Test connection</button>
+          <span class="status" id="connStatus"></span>
+        </div>
+      </section>
+
+      <section id="tab-stats" class="panel" hidden>
+        <h2>Recent activity</h2>
+        <p class="muted">
+          Last 200 classifications, kept locally. Clear them any time.
+        </p>
+        <ul id="events" class="events"></ul>
+        <button id="clearEvents">Clear history</button>
+      </section>
+    </main>
+
+    <script type="module" src="options.js"></script>
+  </body>
+</html>

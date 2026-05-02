@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Herding Cats",
+  "version": "0.1.0",
+  "description": "A quiet nudge when you drift from what matters",
+
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA03Gp4lEd7uEtDVF3h7OwbRfTuXQiSGCZqdQfOTw/krzHAwZkuAqOSf3Af65FiTWBZ91Heeeu0TIvLNK4tjMC/sokKJIgJR3SXJBZW6RmiqkKmWUWSdAf0UU8AdvzvyAjW5wBGwjFyY8qBmlUG729LLHsW5p3w+qx+ogNMuy/az3XUpWW8MrtpTeh55rLy6cqqFSnGqPaTUv6ykm4KdJ3Jojff6rJamMcD5fABsjL3JJq8h6SgTbhkuLNfTRb611rb4M2jpz9QMXyZXsZ9jN+CdzSjUeXMxDPq1Fet3ziaea9wMG9v90xhYd+/djHokanKV9dcZdHbVEpeSHR4MgaqwIDAQAB",
+
+  "permissions": ["tabs", "storage", "alarms", "notifications", "idle"],
+  "host_permissions": [
+    "https://herding-cats-api-*.run.app/*",
+    "http://localhost:8000/*"
+  ],
+
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Herding Cats"
+  },
+
+  "background": {
+    "service_worker": "service_worker.js",
+    "type": "module"
+  },
+
+  "options_page": "options/options.html",
+
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}

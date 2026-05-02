@@ -1,0 +1,120 @@
+import { HerdingCatsAPI, DEFAULT_BACKEND_URL } from "../lib/api.js";
+import { Storage } from "../lib/storage.js";
+
+const TABS = ["goals", "settings", "stats"];
+
+function selectTab(tab) {
+  if (!TABS.includes(tab)) tab = "goals";
+  for (const t of TABS) {
+    document.getElementById(`tab-${t}`).hidden = t !== tab;
+    const btn = document.querySelector(`.tab[data-tab="${t}"]`);
+    if (btn) btn.setAttribute("aria-selected", String(t === tab));
+  }
+}
+
+function initialTab() {
+  const params = new URLSearchParams(location.search);
+  return params.get("tab") || "goals";
+}
+
+async function renderGoals(storage) {
+  const goals = await storage.getGoals();
+  document.getElementById("goals").value = (goals || []).join("\n");
+}
+
+async function renderSettings(storage) {
+  const s = await storage.getSettings();
+  document.getElementById("backendUrl").value = s.backendUrl || "";
+  document.getElementById("backendUrl").placeholder = DEFAULT_BACKEND_URL;
+  document.getElementById("userApiKey").value = s.userApiKey || "";
+}
+
+async function renderStats(storage) {
+  const events = (await storage.getEvents()) || [];
+  const ul = document.getElementById("events");
+  ul.innerHTML = "";
+  if (events.length === 0) {
+    const li = document.createElement("li");
+    li.textContent = "No activity yet.";
+    li.classList.add("muted");
+    ul.appendChild(li);
+    return;
+  }
+  for (const e of events.slice().reverse()) {
+    const li = document.createElement("li");
+    const cls = document.createElement("span");
+    cls.className = "cls";
+    cls.dataset.cls = e.classification;
+    cls.textContent = e.classification;
+    const title = document.createElement("span");
+    title.textContent = e.page_title || e.url;
+    const url = document.createElement("div");
+    url.className = "url small";
+    url.textContent = e.url;
+    li.append(cls, title, url);
+    ul.appendChild(li);
+  }
+}
+
+function status(id, text, kind = "") {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className = `status ${kind}`.trim();
+}
+
+async function main() {
+  const storage = new Storage();
+
+  for (const t of TABS) {
+    document
+      .querySelector(`.tab[data-tab="${t}"]`)
+      .addEventListener("click", () => selectTab(t));
+  }
+
+  document.getElementById("saveGoals").addEventListener("click", async () => {
+    const lines = document
+      .getElementById("goals")
+      .value.split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    await storage.setGoals(lines);
+    status("goalsStatus", `Saved ${lines.length} goal(s).`, "good");
+  });
+
+  document
+    .getElementById("saveSettings")
+    .addEventListener("click", async () => {
+      await storage.setSettings({
+        backendUrl: document.getElementById("backendUrl").value.trim(),
+        userApiKey: document.getElementById("userApiKey").value.trim(),
+      });
+      status("connStatus", "Saved.", "good");
+    });
+
+  document
+    .getElementById("testConnection")
+    .addEventListener("click", async () => {
+      status("connStatus", "Checking...");
+      const url =
+        document.getElementById("backendUrl").value.trim() ||
+        DEFAULT_BACKEND_URL;
+      const api = new HerdingCatsAPI(url);
+      const ok = await api.health();
+      if (ok) status("connStatus", "Connected.", "good");
+      else status("connStatus", "Could not reach the backend.", "bad");
+    });
+
+  document.getElementById("clearEvents").addEventListener("click", async () => {
+    await storage.set("events", []);
+    await renderStats(storage);
+  });
+
+  selectTab(initialTab());
+  await Promise.all([
+    renderGoals(storage),
+    renderSettings(storage),
+    renderStats(storage),
+  ]);
+}
+
+main().catch((err) => console.error("[herding-cats options]", err));
