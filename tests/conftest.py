@@ -11,6 +11,13 @@ from unittest.mock import MagicMock
 # Disable per-IP rate limiting in tests so the 60/min default doesn't trip
 # during fast or concurrent suites. Must be set BEFORE app.config is imported.
 os.environ.setdefault("RATE_LIMIT", "")
+# Same for the daily quota and budget caps — set absurdly high so non-abuse
+# tests never hit them. tests/test_abuse.py patches them to small numbers
+# locally to exercise the limits.
+os.environ.setdefault("DAILY_QUOTA_PER_IP", "1000000")
+os.environ.setdefault("DAILY_LLM_BUDGET_USD", "1000000")
+# Origin guard off by default — tests/test_abuse.py enables it explicitly.
+os.environ.setdefault("ALLOWED_ORIGINS_REGEX", "")
 
 for _mod in ("anthropic", "openai"):
     if _mod not in sys.modules:

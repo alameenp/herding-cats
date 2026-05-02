@@ -33,6 +33,21 @@ class Settings(BaseSettings):
 
     # Per-IP rate limit for /predict and /compact. Set to "" to disable.
     RATE_LIMIT: str = "60/minute"
+
+    # ----- Abuse prevention (Cloud Run hosted free tier) -----
+    # Per-IP per-day cap on /predict and /compact. Requests with the BYO key
+    # header below skip this entirely. Default 50/day.
+    DAILY_QUOTA_PER_IP: int = 50
+    # Hard cap on estimated daily LLM spend (USD) across the instance. Once
+    # exceeded, /predict returns 503 until UTC midnight.
+    DAILY_LLM_BUDGET_USD: float = 5.0
+    # Header that flags BYO-key requests. Presence (non-empty value) is what
+    # matters; we don't validate the key itself here — the LLM provider will.
+    BYO_KEY_HEADER: str = "X-User-API-Key"
+    # Origin guard regex. Empty = disabled. Browser requests with an Origin
+    # header that doesn't match get 403. Server-to-server requests (no Origin
+    # header) always pass — defence in depth, not real security.
+    ALLOWED_ORIGINS_REGEX: str = ""
     # Valid values: "ollama" | "anthropic" | "openai" | "gemini"
     LLM_PROVIDER: str = "ollama"
 
