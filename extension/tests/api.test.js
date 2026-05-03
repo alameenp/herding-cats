@@ -102,25 +102,49 @@ describe("HerdingCatsAPI", () => {
     expect(init.headers["X-User-API-Key"]).toBeUndefined();
   });
 
-  it("health returns true on 200", async () => {
+  it("health returns the parsed body on 200", async () => {
+    const body = {
+      status: "healthy",
+      llm_connected: true,
+      llm_provider: "gemini",
+      llm_model: "gemini-2.0-flash",
+      model_loaded: true,
+    };
     const api = new HerdingCatsAPI("https://api.example", {
-      fetchImpl: fakeFetch(jsonResponse(200, { status: "healthy" })),
+      fetchImpl: fakeFetch(jsonResponse(200, body)),
     });
-    expect(await api.health()).toBe(true);
+    const got = await api.health();
+    expect(got).toEqual(body);
   });
 
-  it("health returns false on 503", async () => {
+  it("health returns the parsed body on 503 (same shape)", async () => {
+    const body = {
+      status: "degraded",
+      llm_connected: false,
+      llm_provider: "gemini",
+      llm_model: "gemini-2.0-flash",
+      model_loaded: true,
+    };
     const api = new HerdingCatsAPI("https://api.example", {
-      fetchImpl: fakeFetch(jsonResponse(503, { status: "degraded" })),
+      fetchImpl: fakeFetch(jsonResponse(503, body)),
     });
-    expect(await api.health()).toBe(false);
+    const got = await api.health();
+    expect(got).toEqual(body);
+    expect(got.llm_connected).toBe(false);
   });
 
-  it("health returns false on network error", async () => {
+  it("health returns null on network error", async () => {
     const api = new HerdingCatsAPI("https://api.example", {
       fetchImpl: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")),
     });
-    expect(await api.health()).toBe(false);
+    expect(await api.health()).toBeNull();
+  });
+
+  it("health returns null on non-200/503 response", async () => {
+    const api = new HerdingCatsAPI("https://api.example", {
+      fetchImpl: fakeFetch(jsonResponse(404, { detail: "nope" })),
+    });
+    expect(await api.health()).toBeNull();
   });
 
   it("falls back to DEFAULT_BACKEND_URL when constructor passed empty string", async () => {

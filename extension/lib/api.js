@@ -86,11 +86,15 @@ export class HerdingCatsAPI {
   }
 
   async health() {
+    // Returns the parsed body on 200 *or* 503 — both carry the same shape,
+    // and the caller wants to render "down with provider X" not just a
+    // generic checkmark. Returns null on network error or malformed JSON.
     try {
       const resp = await this._request("/health", { method: "GET" });
-      return resp.ok;
+      if (!resp.ok && resp.status !== 503) return null;
+      return await resp.json();
     } catch {
-      return false;
+      return null;
     }
   }
 }

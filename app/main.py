@@ -151,6 +151,25 @@ def healthz():
     return Response(status_code=200, content="ok", media_type="text/plain")
 
 
+def _active_model_name() -> str:
+    """Resolve the model identifier for the currently-selected provider.
+
+    The four providers each store their model name on a different settings
+    field; this isolates that mapping so /health doesn't carry a switch
+    statement inline.
+    """
+    provider = settings.LLM_PROVIDER.lower()
+    if provider == "ollama":
+        return settings.MODEL_NAME
+    if provider == "anthropic":
+        return settings.ANTHROPIC_MODEL
+    if provider == "openai":
+        return settings.OPENAI_MODEL
+    if provider == "gemini":
+        return settings.GEMINI_MODEL
+    return "unknown"
+
+
 @app.get(
     "/health",
     response_model=HealthResponse,
@@ -163,10 +182,10 @@ def health():
     llm_ok = classifier.check_llm()
     body = HealthResponse(
         status="healthy" if (llm_ok and classifier.is_loaded()) else "degraded",
-        llm_available=llm_ok,
+        llm_connected=llm_ok,
+        llm_provider=settings.LLM_PROVIDER,
+        llm_model=_active_model_name(),
         model_loaded=classifier.is_loaded(),
-        llm_status="connected" if llm_ok else "disconnected",
-        ollama_status="connected" if llm_ok else "disconnected",
         prompt_version=classifier.prompt_version,
     )
     payload = body.model_dump(by_alias=True, exclude_none=False)
