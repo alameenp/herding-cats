@@ -10,7 +10,9 @@ def test_config_defaults_load():
     assert settings.MODEL_NAME is not None
 
 def test_config_prompt_version_exists():
-    assert settings.PROMPT_VERSION == "v1"
+    # Default bumped to v2 in PR #21 (eval winner). Either v1 or v2 is fine
+    # — the assertion is "a prompt is configured", not "this specific one".
+    assert settings.PROMPT_VERSION in {"v1", "v2"}
 
 
 # --- Schema tests ---
@@ -43,15 +45,16 @@ def test_predict_response_allows_null_goal():
 def test_health_response_valid():
     resp = HealthResponse(
         status="healthy",
-        llm_available=True,
+        llm_connected=True,
+        llm_provider="gemini",
+        llm_model="gemini-2.0-flash",
         model_loaded=True,
-        llm_status="connected",
-        ollama_status="connected",
-        mlflow_model_version="v1"
+        mlflow_model_version="v2",
     )
     assert resp.model_loaded is True
-    assert resp.llm_available is True
-    assert resp.llm_status == "connected"
+    assert resp.llm_connected is True
+    assert resp.llm_provider == "gemini"
+    assert resp.llm_model == "gemini-2.0-flash"
 
 
 # --- Model logic tests ---

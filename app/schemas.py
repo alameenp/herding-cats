@@ -74,25 +74,24 @@ class CompactResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    # Empty `protected_namespaces` lets us keep the `model_loaded` field
-    # without tripping pydantic's "model_" protected-namespace warning.
+    # Empty `protected_namespaces` lets us keep the `model_loaded` and
+    # `llm_model` fields without tripping pydantic's "model_"
+    # protected-namespace warning.
     model_config = ConfigDict(populate_by_name=True, protected_namespaces=())
 
     # "healthy" when the LLM probe succeeds and the model is loaded;
     # "degraded" otherwise. The HTTP status code carries the same signal
     # (200 vs 503) for clients that prefer to read it directly.
     status: str = Field(..., examples=["healthy"])
-    llm_available: bool = Field(..., examples=[True])
-
+    # True iff the configured provider's is_available() probe succeeded.
+    # Named `llm_connected` (not the older `llm_available`) because
+    # "available" was ambiguous between "reachable" and "configured".
+    llm_connected: bool = Field(..., examples=[True])
+    llm_provider: str = Field(..., examples=["gemini"])
+    llm_model: str = Field(..., examples=["gemini-2.0-flash"])
     model_loaded: bool = Field(..., examples=[True])
-    # Back-compat string fields: old clients (Chrome extension) read
-    # `llm_status` ("connected"/"disconnected") and the original
-    # `ollama_status` alias. Drop after the extension migrates to
-    # `llm_available`/the HTTP code.
-    llm_status: str = Field(..., examples=["connected"])
-    ollama_status: Optional[str] = Field(None, examples=["connected"])
     prompt_version: Optional[str] = Field(
         None,
         alias="mlflow_model_version",
-        examples=["v1"],
+        examples=["v2"],
     )

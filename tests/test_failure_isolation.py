@@ -177,10 +177,11 @@ def test_health_returns_503_when_llm_down():
     assert r.status_code == 503
     body = r.json()
     assert body["status"] == "degraded"
-    assert body["llm_available"] is False
-    # Back-compat fields still present.
-    assert body["llm_status"] == "disconnected"
-    assert body["ollama_status"] == "disconnected"
+    assert body["llm_connected"] is False
+    assert body["llm_provider"] in {"ollama", "anthropic", "openai", "gemini"}
+    # llm_model is reported even when the provider is down so the client
+    # can show *which* model it expected to reach.
+    assert isinstance(body["llm_model"], str) and len(body["llm_model"]) > 0
 
 
 def test_health_returns_200_when_llm_up():
@@ -193,7 +194,9 @@ def test_health_returns_200_when_llm_up():
     assert r.status_code == 200
     body = r.json()
     assert body["status"] == "healthy"
-    assert body["llm_available"] is True
+    assert body["llm_connected"] is True
+    assert body["llm_provider"] in {"ollama", "anthropic", "openai", "gemini"}
+    assert isinstance(body["llm_model"], str) and len(body["llm_model"]) > 0
 
 
 # ---------------------------------------------------------------------------

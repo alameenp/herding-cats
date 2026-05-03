@@ -100,9 +100,27 @@ async function main() {
         document.getElementById("backendUrl").value.trim() ||
         DEFAULT_BACKEND_URL;
       const api = new HerdingCatsAPI(url);
-      const ok = await api.health();
-      if (ok) status("connStatus", "Connected.", "good");
-      else status("connStatus", "Could not reach the backend.", "bad");
+      const body = await api.health();
+      if (body == null) {
+        status("connStatus", "✗ Service offline.", "bad");
+        return;
+      }
+      const provider = body.llm_provider || "unknown";
+      const model = body.llm_model || "unknown";
+      if (body.llm_connected) {
+        status(
+          "connStatus",
+          `✓ Connected to ${provider} (${model})`,
+          "good",
+        );
+      } else {
+        // 503 from /health — backend reachable but LLM probe failed.
+        status(
+          "connStatus",
+          `✗ Reached backend but ${provider} (${model}) is down`,
+          "bad",
+        );
+      }
     });
 
   document.getElementById("clearEvents").addEventListener("click", async () => {

@@ -39,8 +39,11 @@ def test_health_healthy():
     try:
         r = c.get("/health")
         assert r.status_code == 200
-        assert r.json()["status"] == "healthy"
-        assert r.json()["llm_status"] == "connected"
+        body = r.json()
+        assert body["status"] == "healthy"
+        assert body["llm_connected"] is True
+        assert body["llm_provider"] in {"ollama", "anthropic", "openai", "gemini"}
+        assert isinstance(body["llm_model"], str) and len(body["llm_model"]) > 0
     finally:
         [p.stop() for p in patches]
 
@@ -50,9 +53,11 @@ def test_health_unhealthy_when_llm_down():
     try:
         r = c.get("/health")
         body = r.json()
-        assert body["llm_status"] == "disconnected"
-        # back-compat alias preserved for one release
-        assert body["ollama_status"] == "disconnected"
+        assert body["llm_connected"] is False
+        # provider + model still reported even when the probe failed — the
+        # client wants to know *which* provider is down.
+        assert body["llm_provider"] in {"ollama", "anthropic", "openai", "gemini"}
+        assert isinstance(body["llm_model"], str) and len(body["llm_model"]) > 0
     finally:
         [p.stop() for p in patches]
 
