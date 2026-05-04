@@ -1,10 +1,19 @@
-# FocusLens
+# HerdingCats
 
-Context-aware productivity classification using a swappable LLM. Classifies a single browsing event ("what URL/page is the user on?") against the user's daily goals as `PRODUCTIVE`, `NEUTRAL`, or `UNPRODUCTIVE`.
+Herding Cats is a Chrome extension that quietly notices when you've drifted from what you said you'd focus on, and gently nudges you back. It's positioned as **intentionally minimalist** — no streaks, no notification spam, no guilt-tripping. Just one signal when you drift.
 
-The Chrome extension owns the user's history; the backend is stateless except for an opt-in self-host vector store.
+**For who:** students, researchers, knowledge workers who set goals and lose hours to YouTube, Twitter, and rabbit holes.
+
+**Differentiator:** every productivity tool blocks "distracting" sites globally. Ours is **goal-aware** — Twitter is unproductive when your goal is "finish ML midterm" but productive when your goal is "grow audience." We use an LLM to understand the user's actual goals, not a static blocklist.
 
 See [`docs/architecture.md`](docs/architecture.md) for the data-flow diagram and failure-isolation table.
+
+## Demo Video
+
+
+
+https://github.com/user-attachments/assets/bbc0d128-5155-469e-be5a-5b73b39b9b7c
+
 
 ## Run locally
 
