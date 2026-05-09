@@ -17,6 +17,7 @@ import {
   THROTTLE_WINDOW_MS,
 } from "./lib/config.js";
 import { isEssentialUrl } from "./lib/essential-domains.js";
+import { fireNudge, handleNudgeButtonClick } from "./lib/nudge.js";
 import { Storage } from "./lib/storage.js";
 import { canonicalizeUrl } from "./lib/url-canonical.js";
 
@@ -107,6 +108,17 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
     recentByTab.delete(tabId);
     new Storage().clearTabResult(tabId).catch(() => {});
   });
+
+  // Notification action buttons. Both buttons clear the notification;
+  // button 0 ("Add to goals") also writes goal_prefill to storage and
+  // opens the options page. Logic lives in lib/nudge.js so it's testable.
+  if (chrome.notifications && chrome.notifications.onButtonClicked) {
+    chrome.notifications.onButtonClicked.addListener((notifId, btnIdx) => {
+      handleNudgeButtonClick(new Storage(), notifId, btnIdx).catch((err) => {
+        console.warn("[herding-cats] nudge button click failed", err);
+      });
+    });
+  }
 }
 
 // Exported for tests so they can inject a fake storage/API and call this
@@ -203,6 +215,21 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
 
     if (typeof chrome !== "undefined" && chrome.action && chrome.action.setBadgeText) {
       await chrome.action.setBadgeText({ tabId, text: "" });
+    }
+
+    // Fire the nudge if the LLM produced one. Internal checks (null
+    // nudge, throttle, essentiality) live inside fireNudge so this call
+    // site stays a one-liner. Don't await — the 5 s delay would block
+    // the next navigation handler; let it run in the background.
+    if (result && result.classification === "UNPRODUCTIVE" && result.nudge) {
+      fireNudge(storage, {
+        tabId,
+        url: tab.url,
+        title: tab.title || "",
+        nudge: result.nudge,
+      }, deps.nudgeDeps).catch((err) => {
+        console.warn("[herding-cats] fireNudge failed", err);
+      });
     }
   } catch (err) {
     if (err instanceof QuotaExceededError) {

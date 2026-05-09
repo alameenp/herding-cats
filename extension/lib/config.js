@@ -59,6 +59,22 @@ export const RECENT_EVENTS_FOR_REQUEST = 5;
 // list a user set this morning is probably still valid at lunch).
 export const CLASSIFICATION_CACHE_TTL_MS = 30 * 60 * 1000;
 
+// ---------------------------------------------------------------------------
+// Nudge notifications
+// ---------------------------------------------------------------------------
+
+// Delay between an UNPRODUCTIVE classification landing and the OS
+// notification firing. The window gives the user a chance to leave the
+// page on their own — many drift moments are quick "oh shoot, wrong tab"
+// corrections that don't need a nudge.
+export const NUDGE_DELAY_MS = 5_000;
+
+// Per-domain rate limit on nudges. One nudge per domain per hour stops
+// the extension from chiming every time the user re-opens Twitter.
+// Throttle is keyed by hostname (not canonical URL) so consecutive
+// distractions on the same domain don't pile up.
+export const NUDGE_THROTTLE_MS = 60 * 60 * 1000;
+
 // Query parameters stripped during URL canonicalization. These are
 // tracking / per-session / view-state params that don't change what the
 // page is *about*. Semantic params like `q=` (search), `v=` (YouTube

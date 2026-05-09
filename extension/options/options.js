@@ -4,6 +4,7 @@ import {
   ServiceDegradedError,
 } from "../lib/api.js";
 import { DEFAULT_BACKEND_URL } from "../lib/config.js";
+import { GOAL_PREFILL_KEY } from "../lib/nudge.js";
 import { Storage } from "../lib/storage.js";
 
 const TABS = ["goals", "settings", "stats"];
@@ -25,6 +26,30 @@ function initialTab() {
 async function renderGoals(storage) {
   const goals = await storage.getGoals();
   document.getElementById("goals").value = (goals || []).join("\n");
+  await consumeGoalPrefill(storage);
+}
+
+// If a notification's "Add to goals" button wrote a prefill, append it
+// to the goals textarea (don't auto-save — user reviews and clicks Save).
+// Single-shot: clear the storage key after consumption so reopening the
+// page doesn't re-paste the same suggestion.
+async function consumeGoalPrefill(storage) {
+  const prefill = await storage.get(GOAL_PREFILL_KEY);
+  if (!prefill || typeof prefill !== "string" || prefill.trim().length === 0) {
+    return;
+  }
+  const ta = document.getElementById("goals");
+  const current = ta.value.trimEnd();
+  ta.value = current ? `${current}\n${prefill.trim()}` : prefill.trim();
+  await storage.set(GOAL_PREFILL_KEY, "");
+  status(
+    "goalsStatus",
+    `Added suggestion: "${prefill.trim()}". Hit Save to keep it.`,
+    "good",
+  );
+  // Make sure the user is looking at the goals tab when this happens —
+  // we got here because they clicked "Add to goals" in a notification.
+  selectTab("goals");
 }
 
 async function renderSettings(storage) {
