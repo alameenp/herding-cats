@@ -7,6 +7,7 @@ import {
   QuotaExceededError,
   ServiceDegradedError,
 } from "./lib/api.js";
+import { getCached, setCached } from "./lib/classification-cache.js";
 import {
   BADGE_COLOR_NEEDS_GOAL,
   BADGE_TEXT_NEEDS_GOAL,
@@ -16,6 +17,7 @@ import {
   THROTTLE_WINDOW_MS,
 } from "./lib/config.js";
 import { Storage } from "./lib/storage.js";
+import { canonicalizeUrl } from "./lib/url-canonical.js";
 
 export function shouldClassifyUrl(url) {
   if (!url || typeof url !== "string") return false;
@@ -82,16 +84,19 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
   });
 }
 
-async function handleTabUpdate(tabId, tab) {
+// Exported for tests so they can inject a fake storage/API and call this
+// directly without standing up a chrome.* runtime. Production callers (the
+// listener above) pass no `deps` and get the live wiring.
+export async function handleTabUpdate(tabId, tab, deps = {}) {
   if (!shouldClassifyUrl(tab.url)) return;
 
-  const storage = new Storage();
+  const storage = deps.storage || new Storage();
   if (!(await storage.isEnabled())) return;
 
   const goals = await storage.getGoals();
   if (!goals || goals.length === 0) {
     // Nudge the user to add a goal so the popup shows a useful empty state.
-    if (chrome.action && chrome.action.setBadgeText) {
+    if (typeof chrome !== "undefined" && chrome.action && chrome.action.setBadgeText) {
       await chrome.action.setBadgeText({ tabId, text: BADGE_TEXT_NEEDS_GOAL });
       await chrome.action.setBadgeBackgroundColor({
         tabId,
@@ -101,19 +106,41 @@ async function handleTabUpdate(tabId, tab) {
     return;
   }
 
-  if (shouldThrottle(tabId, tab.url, recentByTab, Date.now())) return;
+  const canonical = canonicalizeUrl(tab.url);
+
+  // Cache check first — cheap, no LLM call, prevents the YouTube-style
+  // 5-15 calls per page that the per-tab throttle alone can't catch
+  // (different tabs, repeated visits, SPA route shuffles within the
+  // throttle window are all stopped here).
+  const cached = await getCached(storage, canonical);
+  if (cached) {
+    await storage.setTabResult(tabId, {
+      url: tab.url,
+      title: tab.title || "",
+      result: cached,
+      ts: Date.now(),
+      cached: true,
+    });
+    return;
+  }
+
+  // Per-tab throttle as a second layer: if the same tab fires
+  // tabs.onUpdated 3x in a second for one URL, only the first call
+  // makes it past here.
+  const throttleNow = (deps.now || Date.now)();
+  if (shouldThrottle(tabId, tab.url, recentByTab, throttleNow)) return;
 
   const recent = await storage.getEvents();
   const body = buildRequestBody(tab, goals, recent);
 
   try {
-    const api = await HerdingCatsAPI.fromStorage(storage);
+    const api = deps.api || (await HerdingCatsAPI.fromStorage(storage));
     const result = await api.predict(body);
 
     // Only record on success — failed predicts (network blip, 429, 503)
     // shouldn't keep this tab silent for 30 s. The next navigation will
     // retry immediately.
-    recordClassification(tabId, tab.url, recentByTab, Date.now());
+    recordClassification(tabId, tab.url, recentByTab, (deps.now || Date.now)());
 
     await storage.setTabResult(tabId, {
       url: tab.url,
@@ -121,6 +148,7 @@ async function handleTabUpdate(tabId, tab) {
       result,
       ts: Date.now(),
     });
+    await setCached(storage, canonical, result);
     await storage.addEvent({
       url: tab.url,
       page_title: tab.title || tab.url,
@@ -129,7 +157,7 @@ async function handleTabUpdate(tabId, tab) {
       timestamp: new Date().toISOString(),
     });
 
-    if (chrome.action && chrome.action.setBadgeText) {
+    if (typeof chrome !== "undefined" && chrome.action && chrome.action.setBadgeText) {
       await chrome.action.setBadgeText({ tabId, text: "" });
     }
   } catch (err) {

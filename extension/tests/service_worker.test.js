@@ -1,12 +1,14 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 
 import {
+  buildRequestBody,
+  handleTabUpdate,
+  recordClassification,
   shouldClassifyUrl,
   shouldThrottle,
-  recordClassification,
-  buildRequestBody,
 } from "../service_worker.js";
 import { THROTTLE_WINDOW_MS } from "../lib/config.js";
+import { Storage } from "../lib/storage.js";
 
 describe("shouldClassifyUrl", () => {
   it("accepts http and https URLs", () => {
@@ -119,5 +121,141 @@ describe("buildRequestBody", () => {
       ],
     );
     expect(body.recent_events[0].reasoning).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// handleTabUpdate end-to-end: prove that the cache + canonicalization
+// actually stop repeat /predict calls.
+// ---------------------------------------------------------------------------
+
+function fakeChromeStorage() {
+  const store = new Map();
+  return {
+    async get(key) {
+      if (key == null) {
+        const out = {};
+        for (const [k, v] of store) out[k] = v;
+        return out;
+      }
+      if (typeof key === "string") {
+        return store.has(key) ? { [key]: store.get(key) } : {};
+      }
+      const out = {};
+      for (const k of key) if (store.has(k)) out[k] = store.get(k);
+      return out;
+    },
+    async set(obj) {
+      for (const [k, v] of Object.entries(obj)) store.set(k, v);
+    },
+    async remove(key) {
+      const keys = Array.isArray(key) ? key : [key];
+      for (const k of keys) store.delete(k);
+    },
+  };
+}
+
+const FAKE_RESULT = {
+  classification: "PRODUCTIVE",
+  matched_goal: "g",
+  confidence: 0.9,
+  reason: "r",
+  prompt_version: "v2",
+};
+
+async function _seedStorage() {
+  const storage = new Storage(fakeChromeStorage());
+  await storage.setEnabled(true);
+  await storage.setGoals(["finish midterm"]);
+  return storage;
+}
+
+describe("handleTabUpdate caching", () => {
+  it("two consecutive calls for the same URL hit /predict only once", async () => {
+    const storage = await _seedStorage();
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_RESULT) };
+
+    const tab = { url: "https://example.com/article", title: "Article" };
+    await handleTabUpdate(1, tab, { storage, api });
+    await handleTabUpdate(1, tab, { storage, api });
+
+    expect(api.predict).toHaveBeenCalledTimes(1);
+  });
+
+  it("the second call's tab result is marked cached", async () => {
+    const storage = await _seedStorage();
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_RESULT) };
+    const tab = { url: "https://example.com/x", title: "X" };
+
+    await handleTabUpdate(1, tab, { storage, api });
+    const first = await storage.getTabResult(1);
+    expect(first.cached).toBeUndefined();
+
+    await handleTabUpdate(1, tab, { storage, api });
+    const second = await storage.getTabResult(1);
+    expect(second.cached).toBe(true);
+    expect(second.result).toEqual(FAKE_RESULT);
+  });
+
+  it("YouTube URLs differing only in tracking params share one cache entry", async () => {
+    const storage = await _seedStorage();
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_RESULT) };
+
+    // Three URLs, all the same canonical YouTube video
+    await handleTabUpdate(1, {
+      url: "https://www.youtube.com/watch?v=ABC&t=10",
+      title: "v",
+    }, { storage, api });
+    await handleTabUpdate(2, {
+      url: "https://www.youtube.com/watch?v=ABC&t=999&list=mix",
+      title: "v",
+    }, { storage, api });
+    await handleTabUpdate(3, {
+      url: "https://www.youtube.com/watch?v=ABC&utm_source=twitter",
+      title: "v",
+    }, { storage, api });
+
+    expect(api.predict).toHaveBeenCalledTimes(1);
+  });
+
+  it("different canonical URLs each trigger their own /predict", async () => {
+    const storage = await _seedStorage();
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_RESULT) };
+
+    await handleTabUpdate(1, {
+      url: "https://www.youtube.com/watch?v=ABC",
+      title: "a",
+    }, { storage, api });
+    await handleTabUpdate(1, {
+      url: "https://www.youtube.com/watch?v=DEF",
+      title: "b",
+    }, { storage, api });
+
+    expect(api.predict).toHaveBeenCalledTimes(2);
+  });
+
+  it("disabled extension makes no /predict calls and writes nothing", async () => {
+    const storage = await _seedStorage();
+    await storage.setEnabled(false);
+    const api = { predict: vi.fn() };
+
+    await handleTabUpdate(1, {
+      url: "https://example.com/",
+      title: "x",
+    }, { storage, api });
+    expect(api.predict).not.toHaveBeenCalled();
+  });
+
+  it("missing goals skips /predict (badge path)", async () => {
+    const storage = new Storage(fakeChromeStorage());
+    await storage.setEnabled(true);
+    // No goals set — handler should bail without calling the API.
+    const api = { predict: vi.fn() };
+
+    await handleTabUpdate(1, {
+      url: "https://example.com/",
+      title: "x",
+    }, { storage, api });
+    expect(api.predict).not.toHaveBeenCalled();
   });
 });

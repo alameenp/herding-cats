@@ -35,6 +35,16 @@ function renderResult(payload) {
   } else {
     document.getElementById("matchedGoal").setAttribute("hidden", "");
   }
+
+  // Tiny "(cached)" hint when the service worker served this from the
+  // global classification cache rather than calling /predict. Useful in
+  // dev to confirm the cache is actually firing.
+  const cacheEl = document.getElementById("cacheIndicator");
+  if (cacheEl) {
+    if (payload.cached) cacheEl.removeAttribute("hidden");
+    else cacheEl.setAttribute("hidden", "");
+  }
+
   show("result");
 }
 
