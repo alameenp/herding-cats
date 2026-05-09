@@ -107,6 +107,41 @@ describe("buildRequestBody", () => {
     expect(body.recent_events[4].url).toBe("https://e9");
   });
 
+  it("includes user_profile in the body when name is non-empty", () => {
+    const body = buildRequestBody(
+      { url: "https://x", title: "X" },
+      ["g"],
+      [],
+      { name: "Alex", tone: "direct" },
+    );
+    expect(body.user_profile).toEqual({ name: "Alex", tone: "direct" });
+  });
+
+  it("omits user_profile when name is empty", () => {
+    const body = buildRequestBody(
+      { url: "https://x", title: "X" },
+      ["g"],
+      [],
+      { name: "", tone: "gentle" },
+    );
+    expect(body.user_profile).toBeUndefined();
+  });
+
+  it("omits user_profile when no profile arg is passed", () => {
+    const body = buildRequestBody({ url: "https://x", title: "X" }, ["g"], []);
+    expect(body.user_profile).toBeUndefined();
+  });
+
+  it("defaults tone to gentle when omitted alongside a name", () => {
+    const body = buildRequestBody(
+      { url: "https://x", title: "X" },
+      ["g"],
+      [],
+      { name: "Alex" }, // tone missing
+    );
+    expect(body.user_profile.tone).toBe("gentle");
+  });
+
   it("normalises missing reasoning to null on each event", () => {
     const body = buildRequestBody(
       { url: "u", title: "t" },

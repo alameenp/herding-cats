@@ -115,4 +115,54 @@ describe("Storage", () => {
   it("constructor throws when no chrome.storage.local available", () => {
     expect(() => new Storage()).toThrow(/chrome.storage.local/);
   });
+
+  // -------------------------------------------------------------------- //
+  // Profile (name + tone) for nudge personalisation.
+  // -------------------------------------------------------------------- //
+
+  it("getProfile returns defaults before anything is set", async () => {
+    const p = await storage.getProfile();
+    expect(p).toEqual({ name: "", tone: "gentle" });
+  });
+
+  it("setProfile round-trips name + tone", async () => {
+    await storage.setProfile({ name: "Alex", tone: "direct" });
+    const p = await storage.getProfile();
+    expect(p.name).toBe("Alex");
+    expect(p.tone).toBe("direct");
+  });
+
+  it("setProfile partial update preserves the other field", async () => {
+    await storage.setProfile({ name: "Alex", tone: "dry_humor" });
+    await storage.setProfile({ name: "Sam" }); // tone not touched
+    const p = await storage.getProfile();
+    expect(p.name).toBe("Sam");
+    expect(p.tone).toBe("dry_humor");
+  });
+
+  it("setProfile rejects unknown tones, falls back to gentle", async () => {
+    await storage.setProfile({ name: "Alex", tone: "shouty" });
+    const p = await storage.getProfile();
+    expect(p.tone).toBe("gentle");
+  });
+
+  it("setProfile trims and caps name at 40 chars", async () => {
+    const long = "x".repeat(60);
+    await storage.setProfile({ name: "  Alex  " });
+    expect((await storage.getProfile()).name).toBe("Alex");
+    await storage.setProfile({ name: long });
+    expect((await storage.getProfile()).name).toBe("x".repeat(40));
+  });
+
+  it("setProfile coerces non-string name to empty", async () => {
+    await storage.setProfile({ name: 123 });
+    expect((await storage.getProfile()).name).toBe("");
+  });
+
+  it("getProfile heals a stored unknown tone", async () => {
+    // Simulate an old/buggy build that wrote a bad value directly.
+    await storage.set("profile", { name: "Alex", tone: "loud" });
+    const p = await storage.getProfile();
+    expect(p.tone).toBe("gentle");
+  });
 });

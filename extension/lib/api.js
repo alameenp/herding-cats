@@ -63,11 +63,22 @@ export class HerdingCatsAPI {
     }
   }
 
-  async predict({ url, page_title, goals, recent_events }) {
+  async predict({ url, page_title, goals, recent_events, user_profile }) {
+    // Only include user_profile if it has a non-empty name. The backend
+    // treats a missing block as "fall back to defaults" — we'd rather
+    // omit the field than send `{name: ""}` and rely on backend nullity.
+    const body = { url, page_title, goals, recent_events };
+    if (user_profile && user_profile.name && user_profile.name.length > 0) {
+      body.user_profile = {
+        name: user_profile.name,
+        tone: user_profile.tone || "gentle",
+      };
+    }
+
     const resp = await this._request("/predict", {
       method: "POST",
       headers: this._headers(),
-      body: JSON.stringify({ url, page_title, goals, recent_events }),
+      body: JSON.stringify(body),
     });
 
     if (resp.status === 429) {

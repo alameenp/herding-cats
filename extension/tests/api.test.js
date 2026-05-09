@@ -84,6 +84,73 @@ describe("HerdingCatsAPI", () => {
     expect(init.headers["X-User-API-Key"]).toBe("sk-mine");
   });
 
+  it("predict includes user_profile in body when supplied with a non-empty name", async () => {
+    const fetchSpy = fakeFetch(
+      jsonResponse(200, {
+        classification: "UNPRODUCTIVE",
+        matched_goal: null,
+        confidence: 0.9,
+        reason: "r",
+        prompt_version: "v3",
+        nudge: "Hey Alex, save this for later?",
+      }),
+    );
+    const api = new HerdingCatsAPI("https://api.example", { fetchImpl: fetchSpy });
+    const r = await api.predict({
+      url: "https://x.com",
+      page_title: "t",
+      goals: ["g"],
+      user_profile: { name: "Alex", tone: "gentle" },
+    });
+    const sent = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(sent.user_profile).toEqual({ name: "Alex", tone: "gentle" });
+    expect(r.nudge).toBe("Hey Alex, save this for later?");
+  });
+
+  it("predict omits user_profile when name is empty", async () => {
+    const fetchSpy = fakeFetch(
+      jsonResponse(200, {
+        classification: "NEUTRAL",
+        matched_goal: null,
+        confidence: 0.5,
+        reason: "r",
+        prompt_version: "v3",
+        nudge: null,
+      }),
+    );
+    const api = new HerdingCatsAPI("https://api.example", { fetchImpl: fetchSpy });
+    await api.predict({
+      url: "https://x.com",
+      page_title: "t",
+      goals: ["g"],
+      user_profile: { name: "", tone: "gentle" },
+    });
+    const sent = JSON.parse(fetchSpy.mock.calls[0][1].body);
+    expect(sent.user_profile).toBeUndefined();
+  });
+
+  it("predict response surfaces the nudge field unchanged", async () => {
+    const api = new HerdingCatsAPI("https://api.example", {
+      fetchImpl: fakeFetch(
+        jsonResponse(200, {
+          classification: "UNPRODUCTIVE",
+          matched_goal: null,
+          confidence: 0.9,
+          reason: "r",
+          prompt_version: "v3",
+          nudge: "Sam, off-track.",
+        }),
+      ),
+    });
+    const r = await api.predict({
+      url: "u",
+      page_title: "t",
+      goals: ["g"],
+      user_profile: { name: "Sam", tone: "direct" },
+    });
+    expect(r.nudge).toBe("Sam, off-track.");
+  });
+
   it("predict omits X-User-API-Key header when not set", async () => {
     const fetchSpy = fakeFetch(
       jsonResponse(200, {

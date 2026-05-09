@@ -106,6 +106,31 @@ button.primary:hover { background: var(--sage-dark); border-color: var(--sage-da
   margin-top: 16px;
 }
 
+.tone-group {
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin: 0 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tone-option {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  margin: 0;
+  cursor: pointer;
+  font-weight: normal;
+}
+
+.tone-option input[type="radio"] {
+  margin: 0;
+}
+
 .status { font-size: 12px; color: var(--muted); }
 .status.good { color: var(--good); }
 .status.bad { color: var(--warn); }

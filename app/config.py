@@ -36,9 +36,10 @@ class Settings(BaseSettings):
     # margin and store the full SHA-256 in a tag for joining back later.
     MLFLOW_URL_PARAM_MAX_CHARS: int = 400
     MODEL_NAME: str = "llama3.2:3b"
-    # Round-1 eval winner — see eval/RESULTS.md.
-    PROMPT_VERSION: str = "v2"
-    PROMPT_PATH: str = "prompts/classify_v2.txt"
+    # v3 = v2 + nudge generation in the same LLM call. v2 stays in the
+    # repo as a fallback (no nudge support, smaller prompt).
+    PROMPT_VERSION: str = "v3"
+    PROMPT_PATH: str = "prompts/classify_v3_with_nudge.txt"
 
     CORS_ALLOWED_ORIGINS: list[str] = Field(
         default_factory=lambda: ["chrome-extension://*", "http://localhost:*"]
