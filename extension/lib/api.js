@@ -96,6 +96,24 @@ export class HerdingCatsAPI {
     return await resp.json();
   }
 
+  async extractGoals(text) {
+    const resp = await this._request("/extract-goals", {
+      method: "POST",
+      headers: this._headers(),
+      body: JSON.stringify({ text }),
+    });
+    if (resp.status === 429) {
+      throw new QuotaExceededError(await _detail(resp));
+    }
+    if (resp.status === 503) {
+      throw new ServiceDegradedError(await _detail(resp));
+    }
+    if (!resp.ok) {
+      throw new Error(`extract-goals ${resp.status}: ${await _detail(resp)}`);
+    }
+    return await resp.json();
+  }
+
   async health() {
     // Returns the parsed body on 200 *or* 503 — both carry the same shape,
     // and the caller wants to render "down with provider X" not just a

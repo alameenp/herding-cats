@@ -169,6 +169,47 @@ describe("HerdingCatsAPI", () => {
     expect(init.headers["X-User-API-Key"]).toBeUndefined();
   });
 
+  it("extractGoals POSTs the text and returns parsed goals", async () => {
+    const fetchSpy = fakeFetch(
+      jsonResponse(200, {
+        goals: ["Finish ARIMA homework", "Review PR #482"],
+      }),
+    );
+    const api = new HerdingCatsAPI("https://api.example", { fetchImpl: fetchSpy });
+    const r = await api.extractGoals("Standup notes ...");
+    expect(r.goals).toEqual(["Finish ARIMA homework", "Review PR #482"]);
+    const url = fetchSpy.mock.calls[0][0];
+    const init = fetchSpy.mock.calls[0][1];
+    expect(url).toBe("https://api.example/extract-goals");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body)).toEqual({ text: "Standup notes ..." });
+  });
+
+  it("extractGoals throws QuotaExceededError on 429", async () => {
+    const api = new HerdingCatsAPI("https://api.example", {
+      fetchImpl: fakeFetch(jsonResponse(429, { detail: "daily quota exceeded" })),
+    });
+    await expect(api.extractGoals("text")).rejects.toBeInstanceOf(
+      QuotaExceededError,
+    );
+  });
+
+  it("extractGoals throws ServiceDegradedError on 503", async () => {
+    const api = new HerdingCatsAPI("https://api.example", {
+      fetchImpl: fakeFetch(jsonResponse(503, { detail: "budget" })),
+    });
+    await expect(api.extractGoals("text")).rejects.toBeInstanceOf(
+      ServiceDegradedError,
+    );
+  });
+
+  it("extractGoals throws generic Error on other failures", async () => {
+    const api = new HerdingCatsAPI("https://api.example", {
+      fetchImpl: fakeFetch(jsonResponse(500, { detail: "boom" })),
+    });
+    await expect(api.extractGoals("text")).rejects.toThrow(/extract-goals 500/);
+  });
+
   it("health returns the parsed body on 200", async () => {
     const body = {
       status: "healthy",
