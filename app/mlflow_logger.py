@@ -47,6 +47,12 @@ def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
                     "classification": output.get("classification", "UNKNOWN"),
                     "matched_goal": output.get("matched_goal") or "none",
                     "url_sha256": url_hash,
+                    # Essentiality tags so we can analyse how often each
+                    # path fires in production. `essentiality_source` is
+                    # "static_list" / "llm" / "none" (no nulls — MLflow
+                    # tag values must be strings).
+                    "is_essential": str(bool(output.get("is_essential", False))).lower(),
+                    "essentiality_source": output.get("essentiality_source") or "none",
                 }
             )
             mlflow.log_metrics(

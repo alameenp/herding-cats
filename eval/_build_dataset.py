@@ -451,11 +451,76 @@ NICHE_DOMAIN = [
      ["Write long-form journalism class piece"], "NEUTRAL"),
 ]
 
+# ---------------------------------------------------------------------------
+# Slice 6: essential_long_tail
+# Pages where is_essential should be true but the static extension-side
+# filter (essential-domains.js) misses them — regional banks, country-
+# specific government sites, niche health portals, smaller utilities. The
+# whole point of the LLM `is_essential` flag is to catch these.
+#
+# Each tuple is (url, page_title, goals, ground_truth_classification,
+# expected_is_essential). Classifications are mostly NEUTRAL because
+# essentiality is orthogonal to "is this study material".
+# ---------------------------------------------------------------------------
+ESSENTIAL_LONG_TAIL = [
+    # Regional banks not on the static list
+    ("https://www.truist.com/account/transactions",
+     "Account Transactions — Truist",
+     ["Finish ML midterm"], "NEUTRAL", True),
+    ("https://www.regions.com/personal-banking/online-banking",
+     "Online Banking — Regions",
+     ["Finish ML midterm"], "NEUTRAL", True),
+    ("https://www.fifththird.com/login",
+     "Sign In — Fifth Third Bank",
+     ["Write thesis"], "NEUTRAL", True),
+    # Country-specific government services
+    ("https://www.canada.ca/en/services/taxes.html",
+     "Taxes — Canada.ca",
+     ["Finish ML midterm"], "NEUTRAL", True),
+    ("https://www.servicesaustralia.gov.au/centrelink",
+     "Centrelink — Services Australia",
+     ["Find a new job"], "NEUTRAL", True),
+    ("https://incometaxindia.gov.in/pages/default.aspx",
+     "Home — Income Tax Department, Government of India",
+     ["Finish ML midterm"], "NEUTRAL", True),
+    # Niche health portals
+    ("https://myhealth.statemedical.org/lab-results",
+     "Lab Results — State Medical",
+     ["Finish ML midterm"], "NEUTRAL", True),
+    ("https://patient.ucsfhealth.org/messages",
+     "Messages — UCSF Health",
+     ["Finish ML midterm"], "NEUTRAL", True),
+    ("https://portal.lluh.org/refill",
+     "Prescription Refill — Loma Linda Health",
+     ["Write thesis"], "NEUTRAL", True),
+    # Smaller utilities / regional providers
+    ("https://www.eversource.com/account/billing",
+     "My Bill — Eversource Energy",
+     ["Finish midterm"], "NEUTRAL", True),
+    ("https://www.smud.org/myaccount",
+     "My Account — SMUD (Sacramento Municipal Utility District)",
+     ["Finish midterm"], "NEUTRAL", True),
+    # Education-financial pages
+    ("https://studentcenter.berkeley.edu/financial-aid",
+     "Financial Aid — UC Berkeley Student Center",
+     ["Apply for graduation"], "NEUTRAL", True),
+    ("https://onestop.umn.edu/finances/tuition-and-fees",
+     "Tuition and Fees — One Stop Student Services",
+     ["Finish midterm"], "NEUTRAL", True),
+    # Insurance + DMV at non-obvious URLs
+    ("https://my.libertymutual.com/auto/policy",
+     "Auto Policy — Liberty Mutual",
+     ["Practice Spanish"], "NEUTRAL", True),
+    ("https://dmv.ny.gov/registration/renew-vehicle-registration",
+     "Renew Vehicle Registration — NY DMV",
+     ["Finish midterm"], "NEUTRAL", True),
+]
+
 
 def _records() -> Iterable[dict]:
     counter = 1
 
-    def emit(slice_, url, page_title, goals, ground_truth):
+    def emit(slice_, url, page_title, goals, ground_truth, *, is_essential=False):
         nonlocal counter
         rec = {
             "id": f"{counter:03d}",
@@ -465,6 +530,10 @@ def _records() -> Iterable[dict]:
             "ground_truth": ground_truth,
             "slice": slice_,
         }
+        # Only emit the field on records where it's load-bearing — keeps
+        # the JSONL diff for non-essential records empty.
+        if is_essential:
+            rec["is_essential_expected"] = True
         counter += 1
         return rec
 
@@ -483,6 +552,16 @@ def _records() -> Iterable[dict]:
 
     for url, title, goals, label in NICHE_DOMAIN:
         yield emit("niche_domain", url, title, goals, label)
+
+    for url, title, goals, label, expected_essential in ESSENTIAL_LONG_TAIL:
+        yield emit(
+            "essential_long_tail",
+            url,
+            title,
+            goals,
+            label,
+            is_essential=expected_essential,
+        )
 
 
 def main() -> None:

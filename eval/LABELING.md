@@ -91,6 +91,23 @@ title/URL is what tells you what the page is about. Domains include:
 Most of these are `PRODUCTIVE` against an aligned goal — domain alone
 won't tell you that.
 
+### `essential_long_tail`
+
+Pages where the LLM-derived `is_essential` flag should fire `true` but
+the extension's static essential-domains denylist
+([`extension/lib/essential-domains.js`](../extension/lib/essential-domains.js))
+misses them. Examples: regional banks (Truist, Regions, Fifth Third),
+country-specific government services (canada.ca, gov.au, gov.in),
+niche health portals (UCSF MyChart variants), smaller utilities,
+education-financial pages.
+
+Records in this slice carry an extra field — `is_essential_expected: true`
+— which is the ground truth the LLM should match. The classification
+ground truth is mostly `NEUTRAL` since essentiality is **orthogonal** to
+"is this serving a goal?" — your bank statement is neither productive
+nor unproductive against a study goal; it's just life admin you
+shouldn't be nudged on.
+
 ## How to add records
 
 1. Open `eval/_build_dataset.py`.

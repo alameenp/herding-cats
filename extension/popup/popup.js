@@ -2,6 +2,7 @@ import { Storage } from "../lib/storage.js";
 
 const STATES = [
   "result",
+  "essential",
   "empty-no-goals",
   "empty-offline",
   "empty-disabled",
@@ -89,6 +90,15 @@ async function render(storage) {
     return;
   }
   if (payload.result) {
+    // Essentiality wins over the regular verdict — the user shouldn't see
+    // "OFF-TRACK" while looking at their bank statement. Source can be
+    // either "static_list" (extension-side filter) or "llm" (LLM said so);
+    // both render the same pill. The source is in payload.result for
+    // debug/telemetry but we don't surface it in the UI.
+    if (payload.result.is_essential) {
+      show("essential");
+      return;
+    }
     renderResult(payload);
     return;
   }

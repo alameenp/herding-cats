@@ -273,6 +273,8 @@ def predict(
         confidence=result["confidence"],
         reason=result["reason"],
         prompt_version=result["prompt_version"],
+        is_essential=result.get("is_essential", False),
+        essentiality_source=result.get("essentiality_source"),
     )
 
 

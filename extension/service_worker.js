@@ -16,8 +16,24 @@ import {
   SCHEME_DENYLIST,
   THROTTLE_WINDOW_MS,
 } from "./lib/config.js";
+import { isEssentialUrl } from "./lib/essential-domains.js";
 import { Storage } from "./lib/storage.js";
 import { canonicalizeUrl } from "./lib/url-canonical.js";
+
+// Synthetic result the static essential filter writes to the per-tab cache.
+// The LLM path produces the same shape but with `essentiality_source: "llm"`
+// — both are read identically by the popup.
+function _essentialStaticResult() {
+  return {
+    classification: "ESSENTIAL",
+    confidence: 1.0,
+    reason:
+      "Essential service — banking, government, healthcare, payment, etc.",
+    matched_goal: null,
+    is_essential: true,
+    essentiality_source: "static_list",
+  };
+}
 
 export function shouldClassifyUrl(url) {
   if (!url || typeof url !== "string") return false;
@@ -92,6 +108,21 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
 
   const storage = deps.storage || new Storage();
   if (!(await storage.isEnabled())) return;
+
+  // Static essentiality filter — short-circuits the entire predict path
+  // (no cache lookup, no LLM call, no /predict request). Catches the
+  // obvious cases (banks, .gov, MyChart) that should never see a nudge.
+  // The LLM-derived `is_essential` flag in PredictResponse handles the
+  // long tail (regional banks, niche health portals).
+  if (isEssentialUrl(tab.url)) {
+    await storage.setTabResult(tabId, {
+      url: tab.url,
+      title: tab.title || "",
+      result: _essentialStaticResult(),
+      ts: Date.now(),
+    });
+    return;
+  }
 
   const goals = await storage.getGoals();
   if (!goals || goals.length === 0) {
