@@ -256,6 +256,7 @@ def predict(
             goals=goal_titles,
             background_tasks=background_tasks,
             recent_events=body.recent_events,
+            user_profile=body.user_profile,
         )
     except LLMUnavailable as e:
         if not byo:
@@ -275,6 +276,7 @@ def predict(
         prompt_version=result["prompt_version"],
         is_essential=result.get("is_essential", False),
         essentiality_source=result.get("essentiality_source"),
+        nudge=result.get("nudge"),
     )
 
 

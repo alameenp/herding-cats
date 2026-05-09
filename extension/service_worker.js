@@ -63,8 +63,8 @@ export function recordClassification(tabId, url, recent, now) {
   recent.set(tabId, { url, ts: now });
 }
 
-export function buildRequestBody(tab, goals, recentEvents) {
-  return {
+export function buildRequestBody(tab, goals, recentEvents, userProfile) {
+  const body = {
     url: tab.url,
     page_title: tab.title || tab.url,
     goals,
@@ -78,6 +78,15 @@ export function buildRequestBody(tab, goals, recentEvents) {
         timestamp: e.timestamp,
       })),
   };
+  // The API client also drops empty-name profiles, but doing it here too
+  // keeps buildRequestBody contract-correct for tests that snapshot it.
+  if (userProfile && userProfile.name && userProfile.name.length > 0) {
+    body.user_profile = {
+      name: userProfile.name,
+      tone: userProfile.tone || "gentle",
+    };
+  }
+  return body;
 }
 
 // In-memory throttle map. Service workers can be evicted; if that happens the
@@ -162,7 +171,11 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
   if (shouldThrottle(tabId, tab.url, recentByTab, throttleNow)) return;
 
   const recent = await storage.getEvents();
-  const body = buildRequestBody(tab, goals, recent);
+  // Profile is optional — if the user hasn't set a name, the API client
+  // will skip the user_profile field entirely and the backend uses its
+  // own defaults ("you" + gentle).
+  const profile = await storage.getProfile();
+  const body = buildRequestBody(tab, goals, recent, profile);
 
   try {
     const api = deps.api || (await HerdingCatsAPI.fromStorage(storage));

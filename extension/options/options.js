@@ -28,6 +28,28 @@ async function renderSettings(storage) {
   document.getElementById("backendUrl").value = s.backendUrl || "";
   document.getElementById("backendUrl").placeholder = DEFAULT_BACKEND_URL;
   document.getElementById("userApiKey").value = s.userApiKey || "";
+
+  const profile = await storage.getProfile();
+  document.getElementById("profileName").value = profile.name || "";
+  // Tick the matching tone radio. Falls through to the first input if the
+  // stored value is unknown (shouldn't happen — storage.setProfile
+  // normalises — but defensive).
+  const toneInputs = document.querySelectorAll(
+    '#profileTone input[name="tone"]',
+  );
+  let matched = false;
+  for (const r of toneInputs) {
+    r.checked = r.value === profile.tone;
+    if (r.checked) matched = true;
+  }
+  if (!matched && toneInputs.length > 0) toneInputs[0].checked = true;
+}
+
+function _selectedTone() {
+  const checked = document.querySelector(
+    '#profileTone input[name="tone"]:checked',
+  );
+  return checked ? checked.value : "gentle";
 }
 
 async function renderStats(storage) {
@@ -88,6 +110,10 @@ async function main() {
       await storage.setSettings({
         backendUrl: document.getElementById("backendUrl").value.trim(),
         userApiKey: document.getElementById("userApiKey").value.trim(),
+      });
+      await storage.setProfile({
+        name: document.getElementById("profileName").value,
+        tone: _selectedTone(),
       });
       status("connStatus", "Saved.", "good");
     });

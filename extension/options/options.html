@@ -29,6 +29,35 @@
       </section>
 
       <section id="tab-settings" class="panel" hidden>
+        <h2>You</h2>
+        <label for="profileName">Your name</label>
+        <p class="muted small">
+          Used to address nudges. Leave blank for "you".
+        </p>
+        <input id="profileName" type="text" maxlength="40" placeholder="Alex" />
+
+        <label>Tone preference</label>
+        <p class="muted small">How nudges sound when they fire.</p>
+        <fieldset class="tone-group" id="profileTone">
+          <label class="tone-option">
+            <input type="radio" name="tone" value="gentle" />
+            <span>Gentle</span>
+            <span class="muted small">"Hey Alex, save this for later?"</span>
+          </label>
+          <label class="tone-option">
+            <input type="radio" name="tone" value="direct" />
+            <span>Direct</span>
+            <span class="muted small">"Alex, get back to the midterm."</span>
+          </label>
+          <label class="tone-option">
+            <input type="radio" name="tone" value="dry_humor" />
+            <span>Dry humor</span>
+            <span class="muted small">
+              "Ah yes, Alex — opening this while the midterm awaits."
+            </span>
+          </label>
+        </fieldset>
+
         <h2>Backend</h2>
         <label for="backendUrl">URL</label>
         <!--

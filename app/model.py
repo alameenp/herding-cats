@@ -17,8 +17,13 @@ from app.memory.retriever import (
     build_personal_context_from_store,
 )
 from app.memory.store import MemoryStore
-from app.schemas import RecentEvent
+from app.schemas import RecentEvent, UserProfile
 from app.utils.url import domain_of
+
+# Defaults for the prompt's $user_name / $tone slots when the request
+# omits a UserProfile. Keeps unauthenticated extension calls working.
+_DEFAULT_USER_NAME = "you"
+_DEFAULT_TONE = "gentle"
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +63,18 @@ def _normalize(parsed: dict) -> dict:
     # a valid response. essentiality_source is None unless the LLM
     # actually said is_essential=true.
     is_essential = bool(parsed.get("is_essential", False))
+    # Nudge is only meaningful for UNPRODUCTIVE classifications. We don't
+    # nudge on goal-aligned (PRODUCTIVE) or normal-admin (NEUTRAL) pages,
+    # so we strip any nudge the LLM produces in those cases — even a
+    # well-meaning prompt might generate one and we want the contract to
+    # hold regardless.
+    raw_nudge = parsed.get("nudge")
+    if raw_nudge in (None, "", "null", "None"):
+        nudge: Optional[str] = None
+    else:
+        nudge = str(raw_nudge).strip()[:300] or None
+    if classification != Classification.UNPRODUCTIVE.value:
+        nudge = None
     return {
         "classification": classification,
         "matched_goal": matched,
@@ -65,6 +82,7 @@ def _normalize(parsed: dict) -> dict:
         "reason": str(parsed.get("reason", "")).strip(),
         "is_essential": is_essential,
         "essentiality_source": "llm" if is_essential else None,
+        "nudge": nudge,
         "prompt_version": settings.PROMPT_VERSION,
     }
 
@@ -109,12 +127,15 @@ class FocusLensClassifier:
         goals: list[str],
         background_tasks: Optional[BackgroundTasks] = None,
         recent_events: Optional[list[RecentEvent]] = None,
+        user_profile: Optional[UserProfile] = None,
     ) -> dict:
         if not self.is_loaded():
             raise RuntimeError("classifier not loaded")
 
         personal_context = self._build_personal_context(url, page_title, recent_events)
-        prompt = self._render_prompt(url, page_title, goals, personal_context)
+        prompt = self._render_prompt(
+            url, page_title, goals, personal_context, user_profile
+        )
         raw, latency_ms = self._call_llm(prompt)
         result, succeeded = self._parse_result(raw)
         self._write_memory_if_legacy_mode(
@@ -163,13 +184,22 @@ class FocusLensClassifier:
         page_title: str,
         goals: list[str],
         personal_context: str,
+        user_profile: Optional[UserProfile] = None,
     ) -> str:
         goals_formatted = "\n".join("- " + g for g in goals)
+        # safe_substitute leaves unknown $name placeholders intact, so an
+        # older v2 prompt without $user_name / $tone slots still renders.
+        # When the request omits user_profile we fall back to "you" +
+        # gentle so any v3 prompt's nudge instruction has values to use.
+        user_name = user_profile.name if user_profile else _DEFAULT_USER_NAME
+        tone = user_profile.tone if user_profile else _DEFAULT_TONE
         return self.template.safe_substitute(
             goals=goals_formatted,
             url=url,
             page_title=page_title,
             personal_context=personal_context,
+            user_name=user_name,
+            tone=tone,
         )
 
     def _call_llm(self, prompt: str) -> tuple[str, float]:
@@ -211,6 +241,7 @@ class FocusLensClassifier:
                 "reason": f"classifier_error: {type(e).__name__}",
                 "is_essential": False,
                 "essentiality_source": None,
+                "nudge": None,
                 "prompt_version": settings.PROMPT_VERSION,
             }
             return fallback, False
