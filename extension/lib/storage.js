@@ -14,6 +14,12 @@ export const KEYS = {
   ENABLED: "enabled",
   TAB_RESULTS: "tabResults",
   PROFILE: "profile",
+  // Mirror of CACHE_KEY in lib/classification-cache.js — duplicated
+  // here to avoid a circular import. If you rename either, rename both.
+  CACHE: "classification_cache",
+  // Per-tab pending nudge context. The full key is
+  // `${PENDING_NUDGE_PREFIX}${tabId}` — value lives in lib/nudge.js.
+  PENDING_NUDGE_PREFIX: "pending_nudge_",
 };
 
 export const VALID_TONES = ["gentle", "direct", "dry_humor"];
@@ -78,6 +84,11 @@ export class Storage {
 
   async setGoals(goals) {
     await this.set(KEYS.GOALS, Array.isArray(goals) ? goals : []);
+    // Cached classifications were made against the *previous* goals
+    // list — the same URL may now produce a different verdict. Wipe so
+    // the next visit re-classifies. We accept the cost: the user just
+    // explicitly asked for goal changes to take effect.
+    await this.set(KEYS.CACHE, {});
   }
 
   async getSettings() {
@@ -86,8 +97,16 @@ export class Storage {
   }
 
   async setSettings(partial) {
-    const merged = { ...(await this.getSettings()), ...partial };
+    const before = await this.getSettings();
+    const merged = { ...before, ...partial };
     await this.set(KEYS.SETTINGS, merged);
+    // A new backend may produce different classifications (different
+    // model, different prompt version, different essentiality logic).
+    // Only invalidate when this specific field changes — name, tone,
+    // and BYO-key changes don't affect the LLM's verdict on a URL.
+    if ((before.backendUrl || "") !== (merged.backendUrl || "")) {
+      await this.set(KEYS.CACHE, {});
+    }
   }
 
   async isEnabled() {
@@ -113,6 +132,19 @@ export class Storage {
     const all = (await this.get(KEYS.TAB_RESULTS, {})) || {};
     delete all[String(tabId)];
     await this.set(KEYS.TAB_RESULTS, all);
+  }
+
+  // Pending-nudge entries (`pending_nudge_<tabId>`) are top-level
+  // chrome.storage.local keys, not nested. Removing the key directly is
+  // simpler than the get-mutate-set dance clearTabResult does.
+  async clearPendingNudge(tabId) {
+    const key = `${KEYS.PENDING_NUDGE_PREFIX}${tabId}`;
+    if (this.impl.remove) {
+      await this.impl.remove(key);
+    } else {
+      // The fake storage in tests may not implement remove.
+      await this.impl.set({ [key]: undefined });
+    }
   }
 
   async getProfile() {

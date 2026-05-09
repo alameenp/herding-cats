@@ -106,7 +106,12 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
 
   chrome.tabs.onRemoved.addListener((tabId) => {
     recentByTab.delete(tabId);
-    new Storage().clearTabResult(tabId).catch(() => {});
+    const storage = new Storage();
+    storage.clearTabResult(tabId).catch(() => {});
+    // Closing the tab without interacting with the nudge would otherwise
+    // leak `pending_nudge_<tabId>` forever. Same for the throttle map
+    // entry above.
+    storage.clearPendingNudge(tabId).catch(() => {});
   });
 
   // Notification action buttons. Both buttons clear the notification;
@@ -140,24 +145,33 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
 
 async function handleBannerAction(storage, msg, sender) {
   const tabId = sender && sender.tab && sender.tab.id;
-  if (msg.action !== "add_to_goals") {
-    return { ok: true, action: msg.action };
-  }
-  if (tabId == null) return { ok: false, error: "no tab id on sender" };
+  // Pending context is consumed (or rejected) on every path here, so
+  // clean it up once at the end regardless of branch — keeps the
+  // dismiss/close/add_to_goals exits all symmetric.
+  try {
+    if (msg.action !== "add_to_goals") {
+      return { ok: true, action: msg.action };
+    }
+    if (tabId == null) return { ok: false, error: "no tab id on sender" };
 
-  const pending = await storage.get(`pending_nudge_${tabId}`);
-  const suggested = (pending && pending.suggestedGoal) || _topicFromTitle(msg.title);
-  if (!suggested) return { ok: true, action: "add_to_goals", prefilled: false };
+    const pending = await storage.get(`pending_nudge_${tabId}`);
+    const suggested = (pending && pending.suggestedGoal) || _topicFromTitle(msg.title);
+    if (!suggested) return { ok: true, action: "add_to_goals", prefilled: false };
 
-  await storage.set("goal_prefill", suggested);
-  if (chrome.runtime && chrome.runtime.openOptionsPage) {
-    try {
-      chrome.runtime.openOptionsPage();
-    } catch {
-      /* swallow */
+    await storage.set("goal_prefill", suggested);
+    if (chrome.runtime && chrome.runtime.openOptionsPage) {
+      try {
+        chrome.runtime.openOptionsPage();
+      } catch {
+        /* swallow */
+      }
+    }
+    return { ok: true, action: "add_to_goals", prefilled: true };
+  } finally {
+    if (tabId != null) {
+      await storage.clearPendingNudge(tabId).catch(() => {});
     }
   }
-  return { ok: true, action: "add_to_goals", prefilled: true };
 }
 
 function _topicFromTitle(title) {
