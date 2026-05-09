@@ -122,6 +122,21 @@ class CompactResponse(BaseModel):
     summaries: list[str]
 
 
+class ExtractGoalsRequest(BaseModel):
+    """Free-form text the user wants turned into goal bullets — meeting
+    notes, project briefs, todo dumps. Lower bound of 10 chars filters
+    obvious garbage; upper bound of 50_000 keeps a single request from
+    blowing the prompt context window or the LLM-cost budget."""
+
+    text: str = Field(..., min_length=10, max_length=50_000)
+
+
+class ExtractGoalsResponse(BaseModel):
+    # Same cap as PredictRequest.goals so anything we extract can be
+    # accepted by /predict without further trimming.
+    goals: list[str] = Field(..., max_length=50)
+
+
 class HealthResponse(BaseModel):
     # Empty `protected_namespaces` lets us keep the `model_loaded` and
     # `llm_model` fields without tripping pydantic's "model_"

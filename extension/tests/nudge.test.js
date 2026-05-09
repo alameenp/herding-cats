@@ -1,0 +1,332 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+
+import { NUDGE_DELAY_MS, NUDGE_THROTTLE_MS } from "../lib/config.js";
+import {
+  GOAL_PREFILL_KEY,
+  NUDGE_LOG_KEY,
+  PENDING_NUDGE_PREFIX,
+  extractTopic,
+  fireNudge,
+  handleNudgeButtonClick,
+  isThrottled,
+  notificationIdFor,
+  parseNotificationId,
+  recordNudge,
+} from "../lib/nudge.js";
+import { Storage } from "../lib/storage.js";
+
+// Same in-memory chrome.storage.local fake the other test files use.
+function fakeChromeStorage() {
+  const store = new Map();
+  return {
+    async get(key) {
+      if (key == null) {
+        const out = {};
+        for (const [k, v] of store) out[k] = v;
+        return out;
+      }
+      if (typeof key === "string") {
+        return store.has(key) ? { [key]: store.get(key) } : {};
+      }
+      const out = {};
+      for (const k of key) if (store.has(k)) out[k] = store.get(k);
+      return out;
+    },
+    async set(obj) {
+      for (const [k, v] of Object.entries(obj)) store.set(k, v);
+    },
+    async remove(key) {
+      const keys = Array.isArray(key) ? key : [key];
+      for (const k of keys) store.delete(k);
+    },
+  };
+}
+
+function fakeNotifications() {
+  const created = [];
+  const cleared = [];
+  return {
+    create: vi.fn(async (id, opts) => {
+      created.push({ id, opts });
+    }),
+    clear: vi.fn(async (id) => {
+      cleared.push(id);
+    }),
+    _created: created,
+    _cleared: cleared,
+  };
+}
+
+const NOOP_SLEEP = () => Promise.resolve();
+
+// ---------------------------------------------------------------------------
+// Pure helpers
+// ---------------------------------------------------------------------------
+
+describe("extractTopic", () => {
+  it("returns the first 6 words of a title", () => {
+    expect(extractTopic("ARIMA Tutorial in Python — fitting and forecasting")).toBe(
+      "ARIMA Tutorial in Python — fitting",
+    );
+  });
+
+  it("returns shorter titles unchanged", () => {
+    expect(extractTopic("Twitter")).toBe("Twitter");
+  });
+
+  it("collapses whitespace", () => {
+    expect(extractTopic("  one   two  three  ")).toBe("one two three");
+  });
+
+  it("returns empty string for null / undefined", () => {
+    expect(extractTopic(null)).toBe("");
+    expect(extractTopic(undefined)).toBe("");
+  });
+});
+
+describe("notificationIdFor / parseNotificationId", () => {
+  it("round-trips the tabId", () => {
+    const id = notificationIdFor(42, 1730000000000);
+    expect(id).toBe("nudge-42-1730000000000");
+    expect(parseNotificationId(id)).toBe(42);
+  });
+
+  it("returns null for non-nudge notification ids", () => {
+    expect(parseNotificationId("some-other-notif")).toBeNull();
+    expect(parseNotificationId(null)).toBeNull();
+    expect(parseNotificationId("")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Throttle (isThrottled / recordNudge)
+// ---------------------------------------------------------------------------
+
+describe("nudge throttle", () => {
+  let storage;
+  beforeEach(() => {
+    storage = new Storage(fakeChromeStorage());
+  });
+
+  it("isThrottled is false when domain has no log entry", async () => {
+    expect(await isThrottled(storage, "twitter.com")).toBe(false);
+  });
+
+  it("isThrottled is true within the window after recordNudge", async () => {
+    const now = 1_000_000;
+    await recordNudge(storage, "twitter.com", now);
+    expect(await isThrottled(storage, "twitter.com", now + 1000)).toBe(true);
+    expect(await isThrottled(storage, "twitter.com", now + NUDGE_THROTTLE_MS - 1)).toBe(true);
+  });
+
+  it("isThrottled is false past the window", async () => {
+    const now = 1_000_000;
+    await recordNudge(storage, "twitter.com", now);
+    expect(await isThrottled(storage, "twitter.com", now + NUDGE_THROTTLE_MS)).toBe(false);
+  });
+
+  it("throttle is per-domain", async () => {
+    await recordNudge(storage, "twitter.com", 1_000_000);
+    expect(await isThrottled(storage, "twitter.com", 1_001_000)).toBe(true);
+    expect(await isThrottled(storage, "reddit.com", 1_001_000)).toBe(false);
+  });
+
+  it("recordNudge evicts entries older than the throttle window", async () => {
+    const old = 1_000_000;
+    const now = old + NUDGE_THROTTLE_MS + 1;
+    await recordNudge(storage, "ancient.example", old);
+    await recordNudge(storage, "fresh.example", now);
+    const log = await storage.get(NUDGE_LOG_KEY);
+    expect(log["fresh.example"]).toBe(now);
+    expect(log["ancient.example"]).toBeUndefined();
+  });
+
+  it("missing/empty domain is a no-op", async () => {
+    await recordNudge(storage, ""); // shouldn't throw
+    expect(await isThrottled(storage, "")).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// fireNudge — orchestration
+// ---------------------------------------------------------------------------
+
+describe("fireNudge", () => {
+  let storage;
+  beforeEach(() => {
+    storage = new Storage(fakeChromeStorage());
+  });
+
+  it("does not fire when nudge is null/empty", async () => {
+    const notifications = fakeNotifications();
+    const r = await fireNudge(
+      storage,
+      { tabId: 1, url: "https://twitter.com/", title: "X", nudge: null },
+      { sleep: NOOP_SLEEP, notifications },
+    );
+    expect(r.fired).toBe(false);
+    expect(r.reason).toBe("no_nudge");
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it("does not fire when nudge is empty string", async () => {
+    const notifications = fakeNotifications();
+    const r = await fireNudge(
+      storage,
+      { tabId: 1, url: "https://twitter.com/", title: "X", nudge: "  " },
+      { sleep: NOOP_SLEEP, notifications },
+    );
+    expect(r.fired).toBe(false);
+    expect(notifications.create).not.toHaveBeenCalled();
+  });
+
+  it("fires when nudge is present and not throttled", async () => {
+    const notifications = fakeNotifications();
+    const r = await fireNudge(
+      storage,
+      {
+        tabId: 5,
+        url: "https://twitter.com/home",
+        title: "Home / X",
+        nudge: "Hey Alex, save this for later?",
+      },
+      { sleep: NOOP_SLEEP, notifications },
+    );
+    expect(r.fired).toBe(true);
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+
+    const [id, opts] = notifications.create.mock.calls[0];
+    expect(id).toMatch(/^nudge-5-/);
+    expect(opts.title).toBe("Herding Cats");
+    expect(opts.message).toBe("Hey Alex, save this for later?");
+    expect(opts.buttons).toHaveLength(2);
+    expect(opts.buttons[0].title).toBe("Add to goals");
+    expect(opts.buttons[1].title).toBe("Dismiss");
+  });
+
+  it("persists pending nudge context for the click handler", async () => {
+    const notifications = fakeNotifications();
+    await fireNudge(
+      storage,
+      {
+        tabId: 7,
+        url: "https://www.youtube.com/watch?v=ABC",
+        title: "ARIMA Tutorial in Python — fitting and forecasting",
+        nudge: "Hey Alex, drift detected.",
+      },
+      { sleep: NOOP_SLEEP, notifications },
+    );
+    const pending = await storage.get(`${PENDING_NUDGE_PREFIX}7`);
+    expect(pending).toBeDefined();
+    expect(pending.url).toBe("https://www.youtube.com/watch?v=ABC");
+    expect(pending.suggestedGoal).toBe("ARIMA Tutorial in Python — fitting");
+  });
+
+  it("does not fire a second time within NUDGE_THROTTLE_MS for the same domain", async () => {
+    const notifications = fakeNotifications();
+    const args = {
+      tabId: 1,
+      url: "https://twitter.com/home",
+      title: "X",
+      nudge: "Hey Alex, drift.",
+    };
+    const a = await fireNudge(storage, args, { sleep: NOOP_SLEEP, notifications });
+    const b = await fireNudge(storage, args, { sleep: NOOP_SLEEP, notifications });
+    expect(a.fired).toBe(true);
+    expect(b.fired).toBe(false);
+    expect(b.reason).toBe("throttled");
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits NUDGE_DELAY_MS via the injected sleep before firing", async () => {
+    const notifications = fakeNotifications();
+    const sleepCalls = [];
+    const sleep = (ms) => {
+      sleepCalls.push(ms);
+      return Promise.resolve();
+    };
+    await fireNudge(
+      storage,
+      { tabId: 1, url: "https://x.com/", title: "X", nudge: "n" },
+      { sleep, notifications },
+    );
+    expect(sleepCalls).toEqual([NUDGE_DELAY_MS]);
+  });
+
+  it("still records the nudge when the notifications API is missing", async () => {
+    // Simulates the no-permission / test-runner case. We still mark the
+    // domain as nudged so the next event's throttle works as expected.
+    const r = await fireNudge(
+      storage,
+      { tabId: 1, url: "https://x.com/", title: "X", nudge: "n" },
+      { sleep: NOOP_SLEEP, notifications: null },
+    );
+    expect(r.fired).toBe(false);
+    expect(r.reason).toBe("no_notifications_api");
+    expect(await isThrottled(storage, "x.com", Date.now())).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// handleNudgeButtonClick
+// ---------------------------------------------------------------------------
+
+describe("handleNudgeButtonClick", () => {
+  let storage;
+  beforeEach(() => {
+    storage = new Storage(fakeChromeStorage());
+  });
+
+  it("ignores notifications it didn't create", async () => {
+    const r = await handleNudgeButtonClick(storage, "some-other-id", 0);
+    expect(r.handled).toBe(false);
+  });
+
+  it("Add to goals button writes goal_prefill and opens options page", async () => {
+    await storage.set(`${PENDING_NUDGE_PREFIX}9`, {
+      url: "https://www.youtube.com/watch?v=ABC",
+      title: "ARIMA Tutorial",
+      suggestedGoal: "ARIMA Tutorial",
+    });
+    const notifications = fakeNotifications();
+    const runtime = { openOptionsPage: vi.fn(), getURL: (p) => `chrome-extension://x/${p}` };
+
+    const r = await handleNudgeButtonClick(
+      storage,
+      notificationIdFor(9, 1730000000000),
+      0,
+      { notifications, runtime },
+    );
+    expect(r).toEqual({ handled: true, action: "add_to_goals", prefilled: true });
+    expect(await storage.get(GOAL_PREFILL_KEY)).toBe("ARIMA Tutorial");
+    expect(runtime.openOptionsPage).toHaveBeenCalledTimes(1);
+    expect(notifications.clear).toHaveBeenCalledTimes(1);
+  });
+
+  it("Dismiss button just clears the notification", async () => {
+    const notifications = fakeNotifications();
+    const runtime = { openOptionsPage: vi.fn() };
+    const r = await handleNudgeButtonClick(
+      storage,
+      notificationIdFor(3),
+      1,
+      { notifications, runtime },
+    );
+    expect(r.action).toBe("dismiss");
+    expect(runtime.openOptionsPage).not.toHaveBeenCalled();
+    expect(await storage.get(GOAL_PREFILL_KEY)).toBeNull();
+  });
+
+  it("Add to goals with no pending context still clears", async () => {
+    const notifications = fakeNotifications();
+    const r = await handleNudgeButtonClick(
+      storage,
+      notificationIdFor(11),
+      0,
+      { notifications, runtime: { openOptionsPage: vi.fn() } },
+    );
+    expect(r.action).toBe("add_to_goals");
+    expect(r.prefilled).toBe(false);
+    expect(notifications.clear).toHaveBeenCalledTimes(1);
+  });
+});
