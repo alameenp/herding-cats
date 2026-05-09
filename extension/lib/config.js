@@ -49,6 +49,33 @@ export const THROTTLE_WINDOW_MS = 30_000;
 export const RECENT_EVENTS_FOR_REQUEST = 5;
 
 // ---------------------------------------------------------------------------
+// Classification cache
+// ---------------------------------------------------------------------------
+
+// How long a classification stays valid for a given canonical URL.
+// Within this window, repeat visits don't hit the backend at all. After
+// it expires, the next visit re-classifies. 30 minutes balances "free"
+// (no quota burn while bouncing between tabs) against "stale" (the goal
+// list a user set this morning is probably still valid at lunch).
+export const CLASSIFICATION_CACHE_TTL_MS = 30 * 60 * 1000;
+
+// Query parameters stripped during URL canonicalization. These are
+// tracking / per-session / view-state params that don't change what the
+// page is *about*. Semantic params like `q=` (search), `v=` (YouTube
+// video id), `id=`, `page=` are intentionally NOT here — those make
+// example.com/x?id=1 and example.com/x?id=2 different pages.
+export const URL_CANONICAL_TRACKING_PARAMS = [
+  // YouTube position / playlist / autoplay metadata
+  "t", "list", "index", "feature", "ab_channel", "si", "pp",
+  // UTM analytics
+  "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
+  // Click identifiers
+  "fbclid", "gclid", "msclkid", "yclid", "twclid",
+  // Generic referer markers
+  "ref", "ref_src", "ref_url", "source",
+];
+
+// ---------------------------------------------------------------------------
 // Storage caps
 // ---------------------------------------------------------------------------
 
