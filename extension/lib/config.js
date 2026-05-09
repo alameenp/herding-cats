@@ -75,6 +75,21 @@ export const NUDGE_DELAY_MS = 5_000;
 // distractions on the same domain don't pile up.
 export const NUDGE_THROTTLE_MS = 60 * 60 * 1000;
 
+// Where the nudge surfaces:
+//   "os"       — chrome.notifications only (relies on macOS allowing them)
+//   "in_page"  — content-script-injected banner inside the page only
+//   "both"     — fire both. Default. The OS one survives if the user
+//                tabs away; the in-page banner is the loud, hard-to-miss
+//                version while they're still on the page.
+// Override per-user via chrome.storage.local["settings"].nudgeDelivery.
+export const NUDGE_DELIVERY_DEFAULT = "both";
+export const NUDGE_DELIVERY_OPTIONS = ["os", "in_page", "both"];
+
+// How long the in-page banner stays visible if the user doesn't dismiss
+// it. We want "loud and unmissable", so the default is generous. Set to
+// 0 to disable the auto-fade (banner persists until clicked).
+export const IN_PAGE_BANNER_LINGER_MS = 30_000;
+
 // Query parameters stripped during URL canonicalization. These are
 // tracking / per-session / view-state params that don't change what the
 // page is *about*. Semantic params like `q=` (search), `v=` (YouTube

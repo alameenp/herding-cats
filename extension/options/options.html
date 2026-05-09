@@ -80,6 +80,36 @@
           </label>
         </fieldset>
 
+        <h2>Nudges</h2>
+        <p class="muted small">
+          How off-task warnings reach you. macOS notifications can be
+          easy to miss — the in-page banner is the loud, hard-to-miss
+          option.
+        </p>
+        <fieldset class="tone-group" id="nudgeDelivery">
+          <label class="tone-option">
+            <input type="radio" name="delivery" value="both" />
+            <span>Both</span>
+            <span class="muted small">
+              Banner on the page AND a macOS notification. Recommended.
+            </span>
+          </label>
+          <label class="tone-option">
+            <input type="radio" name="delivery" value="in_page" />
+            <span>In-page banner only</span>
+            <span class="muted small">
+              Big banner inside the page. No OS notification.
+            </span>
+          </label>
+          <label class="tone-option">
+            <input type="radio" name="delivery" value="os" />
+            <span>macOS notification only</span>
+            <span class="muted small">
+              Subtle. Easy to miss if Notification Center is off.
+            </span>
+          </label>
+        </fieldset>
+
         <h2>Backend</h2>
         <label for="backendUrl">URL</label>
         <!--

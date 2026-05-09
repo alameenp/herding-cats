@@ -25,6 +25,10 @@ export const MAX_EVENTS = MAX_STORED_EVENTS;
 const DEFAULT_SETTINGS = {
   backendUrl: "",
   userApiKey: "",
+  // "os" | "in_page" | "both" — which surface(s) fire on a UNPRODUCTIVE
+  // nudge. See lib/config.js NUDGE_DELIVERY_DEFAULT for rationale.
+  // Empty string means "use the compile-time default".
+  nudgeDelivery: "",
 };
 
 // `name === ""` is the signal "not configured yet" — the API client uses
