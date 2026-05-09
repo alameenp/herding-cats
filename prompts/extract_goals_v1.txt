@@ -1,0 +1,17 @@
+Extract action items from the following text as a list of short, actionable
+goals. Each goal:
+- Is one sentence in the imperative ("Finish X", "Review Y", "Send email to Z")
+- Stays between 5 and 200 characters
+- Is a real action the user can do, not a vague intent ("be productive")
+
+Skip anything that is not an actionable task: status updates, opinions,
+descriptions, questions someone else needs to answer.
+
+Return at most 20 goals. If the text contains no actionable items, return
+an empty list.
+
+Output ONLY a JSON object, no other text:
+{"goals": ["...", "...", ...]}
+
+Text:
+$text

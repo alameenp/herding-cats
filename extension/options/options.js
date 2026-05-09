@@ -1,4 +1,8 @@
-import { HerdingCatsAPI } from "../lib/api.js";
+import {
+  HerdingCatsAPI,
+  QuotaExceededError,
+  ServiceDegradedError,
+} from "../lib/api.js";
 import { DEFAULT_BACKEND_URL } from "../lib/config.js";
 import { Storage } from "../lib/storage.js";
 
@@ -85,6 +89,119 @@ function status(id, text, kind = "") {
   el.className = `status ${kind}`.trim();
 }
 
+function _renderSuggestions(goals) {
+  const wrap = document.getElementById("extract-suggestions");
+  const list = document.getElementById("extract-list");
+  list.innerHTML = "";
+  if (goals.length === 0) {
+    wrap.hidden = true;
+    return;
+  }
+  for (const goal of goals) {
+    const li = document.createElement("li");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = true;
+    cb.className = "extract-cb";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = goal;
+    input.className = "extract-text";
+    input.maxLength = 200;
+    li.append(cb, input);
+    list.appendChild(li);
+  }
+  wrap.hidden = false;
+}
+
+async function extractGoals(storage) {
+  const text = document.getElementById("extract-input").value.trim();
+  if (text.length < 10) {
+    status("extract-status", "Need at least 10 characters of text.", "bad");
+    return;
+  }
+  status("extract-status", "Extracting...");
+  // Hide previous suggestions while a new run is in flight so the user
+  // doesn't accidentally tick a stale list.
+  document.getElementById("extract-suggestions").hidden = true;
+
+  const settings = await storage.getSettings();
+  const api = new HerdingCatsAPI(settings.backendUrl || DEFAULT_BACKEND_URL, {
+    userApiKey: settings.userApiKey || null,
+  });
+  try {
+    const { goals } = await api.extractGoals(text);
+    if (!goals || goals.length === 0) {
+      status("extract-status", "No actionable items found in the text.", "bad");
+      return;
+    }
+    _renderSuggestions(goals);
+    status("extract-status", `Found ${goals.length} candidate(s).`, "good");
+  } catch (err) {
+    if (err instanceof QuotaExceededError) {
+      status(
+        "extract-status",
+        "✗ Daily quota reached. Add your own API key in Settings.",
+        "bad",
+      );
+    } else if (err instanceof ServiceDegradedError) {
+      status(
+        "extract-status",
+        "✗ Service paused — daily budget reached. Try again tomorrow.",
+        "bad",
+      );
+    } else {
+      status("extract-status", `✗ ${err.message || "Extraction failed."}`, "bad");
+    }
+  }
+}
+
+async function addSelectedExtracted(storage) {
+  const list = document.getElementById("extract-list");
+  const items = list.querySelectorAll("li");
+  const picked = [];
+  for (const li of items) {
+    const cb = li.querySelector(".extract-cb");
+    const input = li.querySelector(".extract-text");
+    if (cb.checked) {
+      const text = input.value.trim();
+      if (text.length >= 5 && text.length <= 200) picked.push(text);
+    }
+  }
+  if (picked.length === 0) {
+    status("extract-status", "Nothing selected to add.", "bad");
+    return;
+  }
+
+  // Append (don't overwrite). Dedupe case-insensitively against existing
+  // goals so re-extracting the same text doesn't bloat the list.
+  const existing = await storage.getGoals();
+  const seen = new Set(existing.map((g) => g.toLowerCase()));
+  const merged = [...existing];
+  let added = 0;
+  for (const g of picked) {
+    if (!seen.has(g.toLowerCase())) {
+      seen.add(g.toLowerCase());
+      merged.push(g);
+      added += 1;
+    }
+  }
+  await storage.setGoals(merged);
+
+  // Reflect the change in the textarea, clear the suggestions panel and
+  // the input so the user can paste another batch.
+  document.getElementById("goals").value = merged.join("\n");
+  document.getElementById("extract-input").value = "";
+  document.getElementById("extract-suggestions").hidden = true;
+  status(
+    "extract-status",
+    added > 0
+      ? `Added ${added} new goal(s).`
+      : "Already on your list — nothing new added.",
+    "good",
+  );
+}
+
 async function main() {
   const storage = new Storage();
 
@@ -153,6 +270,13 @@ async function main() {
     await storage.set("events", []);
     await renderStats(storage);
   });
+
+  document
+    .getElementById("extract-btn")
+    .addEventListener("click", () => extractGoals(storage));
+  document
+    .getElementById("extract-add")
+    .addEventListener("click", () => addSelectedExtracted(storage));
 
   selectTab(initialTab());
   await Promise.all([

@@ -26,6 +26,28 @@
         ></textarea>
         <button class="primary" id="saveGoals">Save</button>
         <p class="status" id="goalsStatus"></p>
+
+        <h3 class="extract-heading">Or paste meeting notes / brief</h3>
+        <p class="muted small">
+          We'll extract action items as goals using the LLM. Pick the
+          ones you want, then they're appended to your list above.
+        </p>
+        <textarea
+          id="extract-input"
+          rows="6"
+          placeholder="Paste meeting transcript, project brief, or todo dump here..."
+        ></textarea>
+        <div class="row">
+          <button id="extract-btn">Extract goals</button>
+          <span class="status" id="extract-status"></span>
+        </div>
+        <div id="extract-suggestions" class="suggestions" hidden>
+          <p class="muted small">
+            Tick the goals you want to keep, edit if needed, then add.
+          </p>
+          <ul id="extract-list"></ul>
+          <button class="primary" id="extract-add">Add selected</button>
+        </div>
       </section>
 
       <section id="tab-settings" class="panel" hidden>

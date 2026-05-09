@@ -16,6 +16,7 @@ from slowapi.util import get_remote_address
 from app import abuse, mlflow_logger
 from app.config import settings
 from app.constants import GUARDED_ORIGIN_PATH_SKIP
+from app.extractor import extract_goals_from_text
 from app.goals.aggregator import collect_goals
 from app.goals.base import Goal, UserContext
 from app.memory.compactor import compact_events
@@ -23,6 +24,8 @@ from app.model import LLMUnavailable, classifier
 from app.schemas import (
     CompactRequest,
     CompactResponse,
+    ExtractGoalsRequest,
+    ExtractGoalsResponse,
     HealthResponse,
     PredictRequest,
     PredictResponse,
@@ -340,3 +343,47 @@ def goals_endpoint(
         else list(settings.DEFAULT_GOAL_PROVIDERS)
     )
     return collect_goals(UserContext(), enabled=enabled)
+
+
+@app.post("/extract-goals", response_model=ExtractGoalsResponse)
+@limiter.limit(settings.RATE_LIMIT or settings.UNLIMITED_RATE)
+def extract_goals_endpoint(
+    request: Request,
+    body: ExtractGoalsRequest,
+):
+    """Turn free-form text (meeting notes, brief, todo dump) into goal
+    bullets. Same per-IP quota and per-instance budget cap as /predict —
+    one LLM call per request, so it counts as one classification's worth
+    of cost."""
+    if not classifier.is_loaded():
+        raise HTTPException(status_code=503, detail="Model not loaded")
+    if not classifier.check_llm():
+        raise HTTPException(status_code=503, detail="LLM provider not available")
+
+    byo = abuse.is_byo_key_request(request.headers)
+    ip = _client_ip(request)
+
+    if not byo and not abuse.check_and_increment_quota(
+        ip, settings.DAILY_QUOTA_PER_IP
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="daily quota exceeded — bring your own API key for unlimited use",
+        )
+    if not byo and not abuse.check_budget():
+        abuse.decrement_quota(ip)
+        raise HTTPException(
+            status_code=503, detail="service paused — daily budget reached"
+        )
+
+    try:
+        goals = extract_goals_from_text(classifier.llm, body.text)
+    except LLMUnavailable as e:
+        if not byo:
+            abuse.decrement_quota(ip)
+        raise HTTPException(status_code=503, detail=f"LLM unavailable: {e}")
+
+    if not byo:
+        abuse.add_to_budget(abuse.estimated_cost_per_call(settings.LLM_PROVIDER))
+
+    return ExtractGoalsResponse(goals=goals)
