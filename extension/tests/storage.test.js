@@ -165,4 +165,86 @@ describe("Storage", () => {
     const p = await storage.getProfile();
     expect(p.tone).toBe("gentle");
   });
+
+  // -------------------------------------------------------------------- //
+  // Classification-cache invalidation on goal / backend changes.
+  // The cache lives under "classification_cache". setGoals always
+  // wipes it; setSettings only wipes when backendUrl changes.
+  // -------------------------------------------------------------------- //
+
+  it("setGoals invalidates the classification cache", async () => {
+    await storage.set("classification_cache", {
+      "https://x.com/": { result: { classification: "PRODUCTIVE" }, ts: 1 },
+    });
+    await storage.setGoals(["new goal"]);
+    expect(await storage.get("classification_cache")).toEqual({});
+  });
+
+  it("setGoals tolerates an empty / missing cache", async () => {
+    // No prior cache write — shouldn't throw, should still set goals.
+    await storage.setGoals(["g"]);
+    expect(await storage.getGoals()).toEqual(["g"]);
+    expect(await storage.get("classification_cache")).toEqual({});
+  });
+
+  it("setSettings invalidates the cache when backendUrl changes", async () => {
+    await storage.setSettings({ backendUrl: "http://localhost:8000" });
+    await storage.set("classification_cache", {
+      "https://x.com/": { result: { classification: "NEUTRAL" }, ts: 1 },
+    });
+    await storage.setSettings({ backendUrl: "https://prod.example/" });
+    expect(await storage.get("classification_cache")).toEqual({});
+  });
+
+  it("setSettings preserves the cache when only non-URL fields change", async () => {
+    await storage.setSettings({ backendUrl: "http://localhost:8000" });
+    const cache = {
+      "https://x.com/": { result: { classification: "NEUTRAL" }, ts: 1 },
+    };
+    await storage.set("classification_cache", cache);
+
+    // Toggle nudge delivery — should not invalidate.
+    await storage.setSettings({ nudgeDelivery: "in_page" });
+    expect(await storage.get("classification_cache")).toEqual(cache);
+
+    // BYO key change — should not invalidate.
+    await storage.setSettings({ userApiKey: "sk-abc" });
+    expect(await storage.get("classification_cache")).toEqual(cache);
+  });
+
+  it("setSettings doesn't invalidate when backendUrl is the same value", async () => {
+    await storage.setSettings({ backendUrl: "http://localhost:8000" });
+    const cache = {
+      "https://x.com/": { result: { classification: "NEUTRAL" }, ts: 1 },
+    };
+    await storage.set("classification_cache", cache);
+    await storage.setSettings({ backendUrl: "http://localhost:8000" }); // no-op
+    expect(await storage.get("classification_cache")).toEqual(cache);
+  });
+
+  // -------------------------------------------------------------------- //
+  // clearPendingNudge — closes the leak from PR #29 / #31 where nudges
+  // dismissed via the X or by closing the tab left pending_nudge_<id>
+  // entries forever.
+  // -------------------------------------------------------------------- //
+
+  it("clearPendingNudge removes the per-tab key", async () => {
+    await storage.set("pending_nudge_42", { url: "https://x.com/" });
+    await storage.clearPendingNudge(42);
+    expect(await storage.get("pending_nudge_42")).toBeNull();
+  });
+
+  it("clearPendingNudge is a no-op for keys that don't exist", async () => {
+    // Should not throw when nothing's there to remove.
+    await storage.clearPendingNudge(999);
+    expect(await storage.get("pending_nudge_999")).toBeNull();
+  });
+
+  it("clearPendingNudge only touches the targeted tab", async () => {
+    await storage.set("pending_nudge_1", { url: "a" });
+    await storage.set("pending_nudge_2", { url: "b" });
+    await storage.clearPendingNudge(1);
+    expect(await storage.get("pending_nudge_1")).toBeNull();
+    expect(await storage.get("pending_nudge_2")).toEqual({ url: "b" });
+  });
 });

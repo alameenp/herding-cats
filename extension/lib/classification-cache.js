@@ -4,7 +4,13 @@
 // prevents re-classification of the same canonical URL across *any* tab
 // within CLASSIFICATION_CACHE_TTL_MS.
 //
-// Storage shape under chrome.storage.local["classification_cache"]:
+// Storage key: "classification_cache". This key is the canonical name
+// for the cache and is ALSO referenced (as the literal string and via
+// `KEYS.CACHE`) by lib/storage.js's setGoals() and setSettings()
+// invalidation paths. If you rename it here, rename it there too —
+// they're kept in sync by hand to avoid a circular import.
+//
+// Storage shape:
 //   { "<canonical-url>": { result: <PredictResponse>, ts: <ms-epoch> }, ... }
 //
 // Bound on memory growth: every write evicts entries older than the TTL

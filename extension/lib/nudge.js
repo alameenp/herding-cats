@@ -250,20 +250,29 @@ export async function handleNudgeButtonClick(
     try { await notifications.clear(notifId); } catch { /* swallow */ }
   }
 
-  // Button 0 is "Add to goals", button 1 is "Dismiss".
-  if (buttonIndex !== 0) {
-    return { handled: true, action: "dismiss" };
-  }
+  // Pending context is consumed once per nudge, regardless of which
+  // button the user clicked. Run cleanup in a finally so the entry
+  // can't leak even if the prefill write throws.
+  try {
+    // Button 0 is "Add to goals", button 1 is "Dismiss".
+    if (buttonIndex !== 0) {
+      return { handled: true, action: "dismiss" };
+    }
 
-  const pending = await storage.get(`${PENDING_NUDGE_PREFIX}${tabId}`);
-  if (!pending || !pending.suggestedGoal) {
-    return { handled: true, action: "add_to_goals", prefilled: false };
-  }
+    const pending = await storage.get(`${PENDING_NUDGE_PREFIX}${tabId}`);
+    if (!pending || !pending.suggestedGoal) {
+      return { handled: true, action: "add_to_goals", prefilled: false };
+    }
 
-  await storage.set(GOAL_PREFILL_KEY, pending.suggestedGoal);
+    await storage.set(GOAL_PREFILL_KEY, pending.suggestedGoal);
 
-  if (runtime && runtime.openOptionsPage) {
-    try { runtime.openOptionsPage(); } catch { /* swallow */ }
+    if (runtime && runtime.openOptionsPage) {
+      try { runtime.openOptionsPage(); } catch { /* swallow */ }
+    }
+    return { handled: true, action: "add_to_goals", prefilled: true };
+  } finally {
+    if (storage && typeof storage.clearPendingNudge === "function") {
+      await storage.clearPendingNudge(tabId).catch(() => {});
+    }
   }
-  return { handled: true, action: "add_to_goals", prefilled: true };
 }

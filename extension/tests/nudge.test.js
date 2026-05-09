@@ -514,4 +514,59 @@ describe("handleNudgeButtonClick", () => {
     expect(r.prefilled).toBe(false);
     expect(notifications.clear).toHaveBeenCalledTimes(1);
   });
+
+  it("Add to goals removes the pending_nudge_<tabId> entry afterwards", async () => {
+    await storage.set(`${PENDING_NUDGE_PREFIX}13`, {
+      url: "https://x.com/",
+      title: "X",
+      suggestedGoal: "Go to X",
+    });
+    await handleNudgeButtonClick(
+      storage,
+      notificationIdFor(13, 1730000000000),
+      0,
+      { notifications: fakeNotifications(), runtime: { openOptionsPage: vi.fn() } },
+    );
+    expect(await storage.get(`${PENDING_NUDGE_PREFIX}13`)).toBeNull();
+  });
+
+  it("Dismiss removes the pending_nudge_<tabId> entry too", async () => {
+    await storage.set(`${PENDING_NUDGE_PREFIX}14`, {
+      url: "https://x.com/",
+      suggestedGoal: "Whatever",
+    });
+    await handleNudgeButtonClick(
+      storage,
+      notificationIdFor(14, 1730000000000),
+      1,
+      { notifications: fakeNotifications(), runtime: { openOptionsPage: vi.fn() } },
+    );
+    expect(await storage.get(`${PENDING_NUDGE_PREFIX}14`)).toBeNull();
+  });
+
+  it("cleanup runs even if the prefill write throws", async () => {
+    // Simulate a transient storage failure on the goal_prefill write —
+    // pending_nudge cleanup must still run (it's in the finally block).
+    await storage.set(`${PENDING_NUDGE_PREFIX}15`, {
+      suggestedGoal: "Read more",
+    });
+    const flakyStorage = {
+      get: storage.get.bind(storage),
+      set: vi.fn(async (key, value) => {
+        if (key === GOAL_PREFILL_KEY) throw new Error("disk full");
+        return storage.set(key, value);
+      }),
+      clearPendingNudge: storage.clearPendingNudge.bind(storage),
+    };
+
+    await expect(
+      handleNudgeButtonClick(
+        flakyStorage,
+        notificationIdFor(15),
+        0,
+        { notifications: fakeNotifications(), runtime: { openOptionsPage: vi.fn() } },
+      ),
+    ).rejects.toThrow();
+    expect(await storage.get(`${PENDING_NUDGE_PREFIX}15`)).toBeNull();
+  });
 });
