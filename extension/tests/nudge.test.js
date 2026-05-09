@@ -1,6 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-import { NUDGE_DELAY_MS, NUDGE_THROTTLE_MS } from "../lib/config.js";
+import {
+  NUDGE_DELAY_MS,
+  NUDGE_DELIVERY_DEFAULT,
+  NUDGE_THROTTLE_MS,
+} from "../lib/config.js";
 import {
   GOAL_PREFILL_KEY,
   NUDGE_LOG_KEY,
@@ -12,6 +16,7 @@ import {
   notificationIdFor,
   parseNotificationId,
   recordNudge,
+  resolveDelivery,
 } from "../lib/nudge.js";
 import { Storage } from "../lib/storage.js";
 
@@ -54,6 +59,13 @@ function fakeNotifications() {
     }),
     _created: created,
     _cleared: cleared,
+  };
+}
+
+function fakeScripting() {
+  return {
+    executeScript: vi.fn(async () => [{ result: undefined }]),
+    insertCSS: vi.fn(async () => undefined),
   };
 }
 
@@ -253,17 +265,190 @@ describe("fireNudge", () => {
     expect(sleepCalls).toEqual([NUDGE_DELAY_MS]);
   });
 
-  it("still records the nudge when the notifications API is missing", async () => {
-    // Simulates the no-permission / test-runner case. We still mark the
-    // domain as nudged so the next event's throttle works as expected.
+  it("still records the nudge when both delivery surfaces fail", async () => {
+    // Simulates the no-permission / no-scripting / test-runner case.
+    // We still mark the domain as nudged so the next event's throttle
+    // works as expected.
     const r = await fireNudge(
       storage,
       { tabId: 1, url: "https://x.com/", title: "X", nudge: "n" },
-      { sleep: NOOP_SLEEP, notifications: null },
+      { sleep: NOOP_SLEEP, notifications: null, scripting: null },
     );
     expect(r.fired).toBe(false);
-    expect(r.reason).toBe("no_notifications_api");
+    expect(r.reason).toBe("no_delivery_succeeded");
     expect(await isThrottled(storage, "x.com", Date.now())).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Delivery routing — `nudgeDelivery` setting picks os / in_page / both.
+// ---------------------------------------------------------------------------
+
+describe("resolveDelivery", () => {
+  let storage;
+  beforeEach(() => {
+    storage = new Storage(fakeChromeStorage());
+  });
+
+  it("returns the compile-time default when nothing is stored", async () => {
+    expect(await resolveDelivery(storage)).toBe(NUDGE_DELIVERY_DEFAULT);
+  });
+
+  it("returns the saved value when valid", async () => {
+    await storage.setSettings({ nudgeDelivery: "in_page" });
+    expect(await resolveDelivery(storage)).toBe("in_page");
+  });
+
+  it("falls back to default for unknown values", async () => {
+    await storage.setSettings({ nudgeDelivery: "smoke_signals" });
+    expect(await resolveDelivery(storage)).toBe(NUDGE_DELIVERY_DEFAULT);
+  });
+
+  it("treats empty string as 'use default'", async () => {
+    await storage.setSettings({ nudgeDelivery: "" });
+    expect(await resolveDelivery(storage)).toBe(NUDGE_DELIVERY_DEFAULT);
+  });
+});
+
+describe("fireNudge dispatch routing", () => {
+  let storage;
+  beforeEach(() => {
+    storage = new Storage(fakeChromeStorage());
+  });
+
+  it("delivery=os fires only the OS notification, never injects", async () => {
+    await storage.setSettings({ nudgeDelivery: "os" });
+    const notifications = fakeNotifications();
+    const scripting = fakeScripting();
+
+    const r = await fireNudge(
+      storage,
+      { tabId: 5, url: "https://x.com/", title: "X", nudge: "n" },
+      { sleep: NOOP_SLEEP, notifications, scripting },
+    );
+
+    expect(r.fired).toBe(true);
+    expect(r.osFired).toBe(true);
+    expect(r.bannerFired).toBe(false);
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+    expect(scripting.executeScript).not.toHaveBeenCalled();
+  });
+
+  it("delivery=in_page injects the banner, never fires OS", async () => {
+    await storage.setSettings({ nudgeDelivery: "in_page" });
+    const notifications = fakeNotifications();
+    const scripting = fakeScripting();
+
+    const r = await fireNudge(
+      storage,
+      { tabId: 9, url: "https://x.com/", title: "X", nudge: "n" },
+      { sleep: NOOP_SLEEP, notifications, scripting },
+    );
+
+    expect(r.fired).toBe(true);
+    expect(r.osFired).toBe(false);
+    expect(r.bannerFired).toBe(true);
+    expect(notifications.create).not.toHaveBeenCalled();
+    // Two executeScript calls: one to load nudge_banner.js, one to call render
+    expect(scripting.executeScript).toHaveBeenCalledTimes(2);
+    expect(scripting.insertCSS).toHaveBeenCalledTimes(1);
+  });
+
+  it("delivery=both fires OS notification AND injects banner", async () => {
+    await storage.setSettings({ nudgeDelivery: "both" });
+    const notifications = fakeNotifications();
+    const scripting = fakeScripting();
+
+    const r = await fireNudge(
+      storage,
+      { tabId: 1, url: "https://x.com/", title: "X", nudge: "n" },
+      { sleep: NOOP_SLEEP, notifications, scripting },
+    );
+
+    expect(r.osFired).toBe(true);
+    expect(r.bannerFired).toBe(true);
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+    expect(scripting.executeScript).toHaveBeenCalled();
+  });
+
+  it("default (no setting) is 'both'", async () => {
+    const notifications = fakeNotifications();
+    const scripting = fakeScripting();
+
+    const r = await fireNudge(
+      storage,
+      { tabId: 1, url: "https://x.com/", title: "X", nudge: "n" },
+      { sleep: NOOP_SLEEP, notifications, scripting },
+    );
+
+    expect(r.delivery).toBe(NUDGE_DELIVERY_DEFAULT);
+    expect(notifications.create).toHaveBeenCalled();
+    expect(scripting.executeScript).toHaveBeenCalled();
+  });
+
+  it("banner injection swallows scripting errors (page CSP / chrome:// page)", async () => {
+    await storage.setSettings({ nudgeDelivery: "in_page" });
+    const scripting = {
+      executeScript: vi.fn().mockRejectedValue(new Error("page blocked")),
+      insertCSS: vi.fn().mockRejectedValue(new Error("page blocked")),
+    };
+    const notifications = fakeNotifications();
+
+    const r = await fireNudge(
+      storage,
+      { tabId: 1, url: "https://x.com/", title: "X", nudge: "n" },
+      { sleep: NOOP_SLEEP, notifications, scripting },
+    );
+
+    expect(r.fired).toBe(false);
+    expect(r.bannerFired).toBe(false);
+    // Throttle still recorded so we don't retry on every navigation.
+    expect(await isThrottled(storage, "x.com", Date.now())).toBe(true);
+  });
+
+  it("delivery=both gracefully degrades when only OS works", async () => {
+    await storage.setSettings({ nudgeDelivery: "both" });
+    const notifications = fakeNotifications();
+    const scripting = {
+      executeScript: vi.fn().mockRejectedValue(new Error("strict CSP")),
+      insertCSS: vi.fn().mockRejectedValue(new Error("strict CSP")),
+    };
+
+    const r = await fireNudge(
+      storage,
+      { tabId: 1, url: "https://x.com/", title: "X", nudge: "n" },
+      { sleep: NOOP_SLEEP, notifications, scripting },
+    );
+
+    expect(r.fired).toBe(true);
+    expect(r.osFired).toBe(true);
+    expect(r.bannerFired).toBe(false);
+  });
+
+  it("pending context is written before delivery (no race for Add-to-goals)", async () => {
+    await storage.setSettings({ nudgeDelivery: "os" });
+    const notifications = {
+      create: vi.fn(async () => {
+        // At the moment notifications.create runs, the pending context
+        // must already be in storage so a fast click on Add-to-goals
+        // finds it.
+        const pending = await storage.get(`${PENDING_NUDGE_PREFIX}1`);
+        expect(pending).toBeDefined();
+        expect(pending.suggestedGoal).toBe("ARIMA Tutorial in Python");
+      }),
+    };
+
+    const r = await fireNudge(
+      storage,
+      {
+        tabId: 1,
+        url: "https://www.youtube.com/",
+        title: "ARIMA Tutorial in Python",
+        nudge: "Hey Alex",
+      },
+      { sleep: NOOP_SLEEP, notifications, scripting: null },
+    );
+    expect(r.fired).toBe(true);
   });
 });
 

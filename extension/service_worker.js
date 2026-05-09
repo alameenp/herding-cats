@@ -119,6 +119,49 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
       });
     });
   }
+
+  // In-page banner action button. The injected nudge banner sends a
+  // chrome.runtime.sendMessage when its buttons are clicked. The
+  // service worker translates that into the same Add-to-goals path the
+  // OS notification uses (write goal_prefill, open options).
+  if (chrome.runtime && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (!msg || msg.type !== "nudge_banner_action") return undefined;
+      handleBannerAction(new Storage(), msg, sender)
+        .then((r) => sendResponse(r))
+        .catch((err) => {
+          console.warn("[herding-cats] banner action failed", err);
+          sendResponse({ ok: false, error: String(err) });
+        });
+      return true; // keep the message channel open for async sendResponse
+    });
+  }
+}
+
+async function handleBannerAction(storage, msg, sender) {
+  const tabId = sender && sender.tab && sender.tab.id;
+  if (msg.action !== "add_to_goals") {
+    return { ok: true, action: msg.action };
+  }
+  if (tabId == null) return { ok: false, error: "no tab id on sender" };
+
+  const pending = await storage.get(`pending_nudge_${tabId}`);
+  const suggested = (pending && pending.suggestedGoal) || _topicFromTitle(msg.title);
+  if (!suggested) return { ok: true, action: "add_to_goals", prefilled: false };
+
+  await storage.set("goal_prefill", suggested);
+  if (chrome.runtime && chrome.runtime.openOptionsPage) {
+    try {
+      chrome.runtime.openOptionsPage();
+    } catch {
+      /* swallow */
+    }
+  }
+  return { ok: true, action: "add_to_goals", prefilled: true };
+}
+
+function _topicFromTitle(title) {
+  return (title || "").split(/\s+/).filter(Boolean).slice(0, 6).join(" ").trim();
 }
 
 // Exported for tests so they can inject a fake storage/API and call this

@@ -9,7 +9,13 @@
 // Click handling lives in service_worker.js — this module is just the
 // "decide + fire" half.
 
-import { NUDGE_DELAY_MS, NUDGE_THROTTLE_MS } from "./config.js";
+import {
+  IN_PAGE_BANNER_LINGER_MS,
+  NUDGE_DELAY_MS,
+  NUDGE_DELIVERY_DEFAULT,
+  NUDGE_DELIVERY_OPTIONS,
+  NUDGE_THROTTLE_MS,
+} from "./config.js";
 
 export const NUDGE_LOG_KEY = "nudge_log";
 export const PENDING_NUDGE_PREFIX = "pending_nudge_";
@@ -70,6 +76,75 @@ export function parseNotificationId(notifId) {
 }
 
 // ---------------------------------------------------------------------------
+// Delivery routing — which mechanism(s) the user wants nudges via.
+// ---------------------------------------------------------------------------
+
+export async function resolveDelivery(storage) {
+  // Per-user override comes from the settings record (written by the
+  // options page). Falls back to the compile-time default.
+  try {
+    const settings = await storage.getSettings();
+    const choice = (settings && settings.nudgeDelivery) || NUDGE_DELIVERY_DEFAULT;
+    return NUDGE_DELIVERY_OPTIONS.includes(choice) ? choice : NUDGE_DELIVERY_DEFAULT;
+  } catch {
+    return NUDGE_DELIVERY_DEFAULT;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// In-page banner — injected via chrome.scripting.executeScript into the
+// tab the user is currently on. Survives the OS notification permission
+// being off; doesn't survive the user navigating away (the banner lives
+// in the page DOM, which dies on unload).
+// ---------------------------------------------------------------------------
+
+async function _injectBanner(tabId, message, deps = {}) {
+  const scripting = deps.scripting || (typeof chrome !== "undefined" ? chrome.scripting : null);
+  const runtime = deps.runtime || (typeof chrome !== "undefined" ? chrome.runtime : null);
+  if (!scripting || !scripting.executeScript) return false;
+
+  // Insert the CSS first so the banner renders styled even on its first
+  // frame. insertCSS is allowed even when the page has a strict
+  // inline-style CSP, because it's the extension's stylesheet.
+  if (scripting.insertCSS) {
+    try {
+      await scripting.insertCSS({
+        target: { tabId },
+        files: ["content/nudge_banner.css"],
+      });
+    } catch {
+      // Some pages (chrome://, view-source:, sandboxed iframes) refuse
+      // both CSS and JS injection. We swallow and let the OS notification
+      // do the talking on those.
+    }
+  }
+
+  try {
+    await scripting.executeScript({
+      target: { tabId },
+      files: ["content/nudge_banner.js"],
+    });
+    await scripting.executeScript({
+      target: { tabId },
+      func: (payload) => {
+        // eslint-disable-next-line no-undef
+        if (typeof renderNudgeBanner === "function") renderNudgeBanner(payload);
+      },
+      args: [
+        {
+          message,
+          lingerMs: IN_PAGE_BANNER_LINGER_MS,
+          extensionId: runtime && runtime.id ? runtime.id : "",
+        },
+      ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Orchestrator
 // ---------------------------------------------------------------------------
 
@@ -96,25 +171,13 @@ export async function fireNudge(
 
   await sleep(NUDGE_DELAY_MS);
 
-  if (!notifications || !notifications.create) {
-    // No chrome.notifications in this environment (tests, content script,
-    // service worker without permission). Still record the nudge so the
-    // throttle behaves correctly.
-    await recordNudge(storage, domain);
-    return { fired: false, reason: "no_notifications_api" };
-  }
+  const delivery = await resolveDelivery(storage);
+  const wantsOs = delivery === "os" || delivery === "both";
+  const wantsBanner = delivery === "in_page" || delivery === "both";
 
-  const notifId = notificationIdFor(tabId);
-  await notifications.create(notifId, {
-    type: "basic",
-    iconUrl: runtime && runtime.getURL ? runtime.getURL(ICON_PATH) : ICON_PATH,
-    title: NOTIFICATION_TITLE,
-    message: nudge,
-    buttons: [{ title: "Add to goals" }, { title: "Dismiss" }],
-    requireInteraction: false,
-  });
-
-  await recordNudge(storage, domain);
+  // Always persist the pending context BEFORE either delivery mechanism
+  // fires — both routes' Add-to-goals path reads from it and we don't
+  // want a race where the user clicks the button before storage settles.
   await storage.set(`${PENDING_NUDGE_PREFIX}${tabId}`, {
     url,
     title,
@@ -122,7 +185,46 @@ export async function fireNudge(
     ts: Date.now(),
   });
 
-  return { fired: true, notifId };
+  let osFired = false;
+  let bannerFired = false;
+  let notifId = null;
+
+  if (wantsOs && notifications && notifications.create) {
+    notifId = notificationIdFor(tabId);
+    try {
+      await notifications.create(notifId, {
+        type: "basic",
+        iconUrl: runtime && runtime.getURL ? runtime.getURL(ICON_PATH) : ICON_PATH,
+        title: NOTIFICATION_TITLE,
+        message: nudge,
+        buttons: [{ title: "Add to goals" }, { title: "Dismiss" }],
+        requireInteraction: false,
+      });
+      osFired = true;
+    } catch {
+      // OS path can fail silently if Chrome notifications are off at
+      // the macOS level — the in-page banner is now the primary surface.
+    }
+  }
+
+  if (wantsBanner) {
+    bannerFired = await _injectBanner(tabId, nudge, deps);
+  }
+
+  // Record the nudge if any surface fired (or if we tried with both off
+  // and got nothing — still mark the throttle so we don't re-attempt).
+  await recordNudge(storage, domain);
+
+  if (!osFired && !bannerFired) {
+    return {
+      fired: false,
+      reason: "no_delivery_succeeded",
+      delivery,
+      osFired,
+      bannerFired,
+    };
+  }
+  return { fired: true, delivery, osFired, bannerFired, notifId };
 }
 
 // ---------------------------------------------------------------------------

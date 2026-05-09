@@ -1,0 +1,140 @@
+/* In-page nudge banner styles. Loaded into the page via
+ * chrome.scripting.insertCSS so it bypasses any inline-style CSP the
+ * page enforces. All selectors are namespaced under #herding-cats-nudge
+ * so we don't fight the host page's stylesheet. */
+
+#herding-cats-nudge,
+#herding-cats-nudge * {
+  /* Reset everything the host page might have inherited onto our root.
+   * Critical: the host page's styles for divs / p / button must not
+   * bleed into the banner. */
+  all: revert;
+  box-sizing: border-box;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
+  line-height: 1.4;
+}
+
+#herding-cats-nudge {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  transform: translate(-50%, -150%);
+  z-index: 2147483647; /* max z-index — beat any modal the host page has */
+  width: min(560px, calc(100vw - 32px));
+  background: #faf8f4;
+  color: #2c2a26;
+  border: 1px solid #e3ddd0;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+  padding: 16px 18px;
+  transition: transform 240ms cubic-bezier(0.2, 0, 0.2, 1);
+}
+
+#herding-cats-nudge.hc-show {
+  transform: translate(-50%, 0);
+}
+
+#herding-cats-nudge .hc-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+#herding-cats-nudge .hc-pill {
+  flex-shrink: 0;
+  margin-top: 2px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: white;
+  background: #b8704a;
+  border-radius: 8px;
+  text-transform: uppercase;
+}
+
+#herding-cats-nudge .hc-text {
+  flex: 1;
+  min-width: 0;
+}
+
+#herding-cats-nudge .hc-message {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+  word-wrap: break-word;
+}
+
+#herding-cats-nudge .hc-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#herding-cats-nudge .hc-btn {
+  appearance: none;
+  border: 1px solid #e3ddd0;
+  background: #f3efe7;
+  color: #2c2a26;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+#herding-cats-nudge .hc-btn:hover {
+  background: #e3ddd0;
+}
+
+#herding-cats-nudge .hc-btn-primary {
+  background: #7A9B7A;
+  color: white;
+  border-color: #7A9B7A;
+}
+
+#herding-cats-nudge .hc-btn-primary:hover {
+  background: #5d7a5d;
+  border-color: #5d7a5d;
+}
+
+#herding-cats-nudge .hc-close {
+  flex-shrink: 0;
+  background: transparent;
+  border: 0;
+  color: #7a766e;
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+#herding-cats-nudge .hc-close:hover {
+  color: #2c2a26;
+}
+
+@media (prefers-color-scheme: dark) {
+  #herding-cats-nudge {
+    background: #2a2926;
+    color: #f3efe7;
+    border-color: #4a463f;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  }
+  #herding-cats-nudge .hc-btn {
+    background: #3a3833;
+    color: #f3efe7;
+    border-color: #4a463f;
+  }
+  #herding-cats-nudge .hc-btn:hover {
+    background: #4a463f;
+  }
+  #herding-cats-nudge .hc-btn-primary {
+    background: #7A9B7A;
+    color: white;
+    border-color: #7A9B7A;
+  }
+  #herding-cats-nudge .hc-close {
+    color: #aaa49a;
+  }
+}

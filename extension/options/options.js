@@ -3,7 +3,11 @@ import {
   QuotaExceededError,
   ServiceDegradedError,
 } from "../lib/api.js";
-import { DEFAULT_BACKEND_URL } from "../lib/config.js";
+import {
+  DEFAULT_BACKEND_URL,
+  NUDGE_DELIVERY_DEFAULT,
+  NUDGE_DELIVERY_OPTIONS,
+} from "../lib/config.js";
 import { GOAL_PREFILL_KEY } from "../lib/nudge.js";
 import { Storage } from "../lib/storage.js";
 
@@ -57,6 +61,15 @@ async function renderSettings(storage) {
   document.getElementById("backendUrl").value = s.backendUrl || "";
   document.getElementById("backendUrl").placeholder = DEFAULT_BACKEND_URL;
   document.getElementById("userApiKey").value = s.userApiKey || "";
+
+  // Tick the saved delivery option, defaulting to NUDGE_DELIVERY_DEFAULT
+  // when nothing is stored or the stored value is unknown.
+  const stored = NUDGE_DELIVERY_OPTIONS.includes(s.nudgeDelivery)
+    ? s.nudgeDelivery
+    : NUDGE_DELIVERY_DEFAULT;
+  for (const r of document.querySelectorAll('#nudgeDelivery input[name="delivery"]')) {
+    r.checked = r.value === stored;
+  }
 
   const profile = await storage.getProfile();
   document.getElementById("profileName").value = profile.name || "";
@@ -249,9 +262,13 @@ async function main() {
   document
     .getElementById("saveSettings")
     .addEventListener("click", async () => {
+      const delivery = document.querySelector(
+        '#nudgeDelivery input[name="delivery"]:checked',
+      );
       await storage.setSettings({
         backendUrl: document.getElementById("backendUrl").value.trim(),
         userApiKey: document.getElementById("userApiKey").value.trim(),
+        nudgeDelivery: delivery ? delivery.value : NUDGE_DELIVERY_DEFAULT,
       });
       await storage.setProfile({
         name: document.getElementById("profileName").value,
