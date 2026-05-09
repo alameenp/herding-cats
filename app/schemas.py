@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -63,6 +63,26 @@ class PredictResponse(BaseModel):
     confidence: float = Field(..., examples=[0.92])
     reason: str = Field(..., examples=["Page title matches ARIMA study goal"])
     prompt_version: str = Field(..., examples=["v1"])
+    # Essentiality is orthogonal to PRODUCTIVE/NEUTRAL/UNPRODUCTIVE — a
+    # "this is your bank statement" page is not a productivity question.
+    # When True the extension shows an "Essential — no nudge" pill and
+    # suppresses any notification.
+    is_essential: bool = Field(
+        False,
+        description=(
+            "True if the LLM identified this page as an essential service "
+            "(banking, government, healthcare, payment, etc.). The static "
+            "extension-side filter sets this too; the source is recorded "
+            "in `essentiality_source`."
+        ),
+    )
+    # `null` when not essential. `static_list` for hits caught by the
+    # extension's hand-curated denylist; `llm` for the long-tail catches
+    # (regional banks, niche health portals, country-specific gov).
+    essentiality_source: Optional[Literal["static_list", "llm"]] = Field(
+        None,
+        description="How essentiality was determined. null when not essential.",
+    )
 
 
 class CompactRequest(BaseModel):

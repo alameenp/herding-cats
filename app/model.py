@@ -54,11 +54,17 @@ def _normalize(parsed: dict) -> dict:
     except (TypeError, ValueError):
         confidence = 0.0
     confidence = max(0.0, min(1.0, confidence))
+    # Defaults to False so an old prompt that omits the field still gives
+    # a valid response. essentiality_source is None unless the LLM
+    # actually said is_essential=true.
+    is_essential = bool(parsed.get("is_essential", False))
     return {
         "classification": classification,
         "matched_goal": matched,
         "confidence": confidence,
         "reason": str(parsed.get("reason", "")).strip(),
+        "is_essential": is_essential,
+        "essentiality_source": "llm" if is_essential else None,
         "prompt_version": settings.PROMPT_VERSION,
     }
 
@@ -203,6 +209,8 @@ class FocusLensClassifier:
                 "matched_goal": None,
                 "confidence": 0.0,
                 "reason": f"classifier_error: {type(e).__name__}",
+                "is_essential": False,
+                "essentiality_source": None,
                 "prompt_version": settings.PROMPT_VERSION,
             }
             return fallback, False

@@ -13,9 +13,23 @@ class Classification(str, Enum):
     PRODUCTIVE = "PRODUCTIVE"
     NEUTRAL = "NEUTRAL"
     UNPRODUCTIVE = "UNPRODUCTIVE"
+    # Derived state used only by the extension's UI. The LLM never returns
+    # ESSENTIAL — it sets `is_essential=true` on a normal classification,
+    # and the extension treats that as ESSENTIAL for display purposes.
+    # Kept out of VALID_LABELS so LLM responses can't slip it through.
+    ESSENTIAL = "ESSENTIAL"
 
 
-VALID_LABELS = frozenset(c.value for c in Classification)
+# Whitelist for LLM responses. Excludes ESSENTIAL on purpose — the
+# extension/server derives essentiality from the boolean `is_essential`
+# field, not from the classification label.
+VALID_LABELS = frozenset(
+    {
+        Classification.PRODUCTIVE.value,
+        Classification.NEUTRAL.value,
+        Classification.UNPRODUCTIVE.value,
+    }
+)
 
 
 # Conservative per-call cost in USD per provider. Assumes ~800 input tokens
