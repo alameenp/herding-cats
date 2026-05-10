@@ -1,0 +1,153 @@
+# Auto-deploy FastAPI to Cloud Run after every successful CI run on main.
+#
+# Smoke tests the new revision; if any of them fail, traffic is shifted
+# back to the previous revision and the workflow exits non-zero so the
+# Actions UI surfaces the failure.
+#
+# Trigger: workflow_run on the existing `ci` workflow. We deliberately do
+# NOT trigger on push to main directly — that would race CI and could
+# deploy a red revision. Waiting for CI's `conclusion == 'success'` makes
+# the green-bar invariant hold.
+#
+# Path filter: GitHub's `paths:` filter does not work on `workflow_run`
+# triggers (the upstream issue is years old as of 2026-05). We instead
+# inspect the changed files inside the deploy job and skip the
+# deploy/smoke-test steps when the head commit only touched docs/, slides/,
+# extension/, *.md, etc. The job still runs (fast — just the diff check),
+# so the Actions tab shows a green tick rather than nothing.
+#
+# Required repo secrets:
+#   * GCP_SA_KEY     — service-account JSON for `google-github-actions/auth@v2`.
+#                      The SA needs roles/run.admin + roles/storage.admin +
+#                      roles/iam.serviceAccountUser on the runtime SA + access
+#                      to the gemini-api-key secret. See docs/deploy.md
+#                      "Automatic deploys" for the create-and-grant recipe.
+#   * GCP_PROJECT_ID — e.g. mlops-group-project. Could be a plain repo
+#                      variable, but kept as a secret per project convention.
+
+name: Deploy to Cloud Run
+
+on:
+  workflow_run:
+    workflows: ["ci"]
+    types: [completed]
+    branches: [main]
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Not strictly needed for credentials_json auth — kept so a future
+      # migration to Workload Identity Federation doesn't need a workflow
+      # edit (auth@v2 will pick up the OIDC token automatically when the
+      # `workload_identity_provider` input is set).
+      id-token: write
+    steps:
+      - name: Check out the commit that triggered CI
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          # Fetch enough history for the diff in the next step.
+          fetch-depth: 2
+
+      # Inline path filter — `paths:` on `workflow_run` is not honored by
+      # GitHub. We check the changed files in the head commit; if none of
+      # them are in the backend deploy surface, every later step is
+      # skipped via `if: steps.changed.outputs.deploy == 'true'`.
+      - name: Detect backend-relevant changes
+        id: changed
+        run: |
+          set -euo pipefail
+          BASE="${{ github.event.workflow_run.head_sha }}^"
+          HEAD="${{ github.event.workflow_run.head_sha }}"
+          CHANGED=$(git diff --name-only "$BASE" "$HEAD" || git show --name-only --pretty=format: "$HEAD")
+          echo "Changed files:"
+          echo "$CHANGED"
+          # Match the backend deploy surface. Keep this regex anchored at
+          # the start of the path so a file named e.g. `notes/app/foo.md`
+          # doesn't trigger a deploy.
+          if echo "$CHANGED" | grep -E '^(app/|requirements.*\.txt$|Dockerfile$|scripts/deploy\.sh$)' > /dev/null; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "Backend files changed — will deploy."
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "Only docs / extension / non-backend files changed — skipping deploy."
+          fi
+
+      - name: Authenticate to Google Cloud
+        if: steps.changed.outputs.deploy == 'true'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up gcloud
+        if: steps.changed.outputs.deploy == 'true'
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Deploy FastAPI to Cloud Run
+        if: steps.changed.outputs.deploy == 'true'
+        env:
+          PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+        run: ./scripts/deploy.sh
+
+      - name: Capture service URL
+        id: get-url
+        if: steps.changed.outputs.deploy == 'true'
+        run: |
+          URL=$(gcloud run services describe herding-cats-api \
+            --project ${{ secrets.GCP_PROJECT_ID }} \
+            --region us-central1 \
+            --format 'value(status.url)')
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Deployed to: $URL"
+
+      # /health (NOT /healthz) — Google Frontend intercepts /healthz on
+      # Cloud Run and returns its own HTML 404 before the request reaches
+      # the container. /health is the functionally identical endpoint
+      # that's actually reachable. See PR #39 / docs/deploy.md and the
+      # local scripts/smoke_test.sh for the same rationale.
+      - name: Smoke test
+        if: steps.changed.outputs.deploy == 'true'
+        run: |
+          set -euo pipefail
+          URL="${{ steps.get-url.outputs.url }}"
+          echo "1. GET $URL/health"
+          curl -fsS --max-time 30 "$URL/health" | python -m json.tool
+          echo "2. POST $URL/predict"
+          curl -fsS --max-time 60 -X POST "$URL/predict" \
+            -H "Content-Type: application/json" \
+            -d '{"url":"https://github.com","page_title":"GitHub","goals":["Smoke test the production deploy"]}' \
+            | python -m json.tool
+          echo "Smoke tests passed."
+
+      # Rollback only fires if a previous step in this job failed. The
+      # checkout / detect-changed steps don't touch Cloud Run, so a
+      # failure there leaves nothing to roll back — the gcloud auth +
+      # describe will simply error and `exit 1` keeps the run red.
+      - name: Roll back to previous revision on failure
+        if: failure() && steps.changed.outputs.deploy == 'true'
+        run: |
+          set -euo pipefail
+          # `revisions list` is newest-first; --limit 2 + tail -1 picks
+          # the revision before the one we just rolled out.
+          PREVIOUS=$(gcloud run revisions list \
+            --service herding-cats-api \
+            --project ${{ secrets.GCP_PROJECT_ID }} \
+            --region us-central1 \
+            --format 'value(metadata.name)' \
+            --limit 2 | tail -1)
+          if [ -z "$PREVIOUS" ]; then
+            echo "No previous revision found — nothing to roll back to."
+            exit 1
+          fi
+          gcloud run services update-traffic herding-cats-api \
+            --project ${{ secrets.GCP_PROJECT_ID }} \
+            --region us-central1 \
+            --to-revisions "$PREVIOUS=100"
+          echo "Rolled back to $PREVIOUS"
+          # Keep the workflow red so the Actions tab surfaces the rollback.
+          exit 1

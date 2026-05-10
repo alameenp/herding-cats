@@ -97,6 +97,81 @@ PROJECT_ID=mlops-group-project REGION=europe-west1 SERVICE=herding-cats-eu \
   ./scripts/deploy.sh
 ```
 
+### Automatic deploys (CD)
+
+Every push to `main` auto-deploys to Cloud Run after the `ci` workflow
+goes green. The CD workflow lives at
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) and
+fires via `workflow_run` so a red CI never deploys.
+
+**What runs:**
+1. Wait for `ci` to complete on `main`.
+2. Skip if the head commit only touched docs / extension / non-backend
+   files (path filter is done inline because GitHub doesn't honour
+   `paths:` on `workflow_run` triggers).
+3. `gcloud auth` with the service-account key, then `./scripts/deploy.sh`.
+4. Smoke-test the freshly deployed revision: `GET /health` returns 200,
+   `POST /predict` returns a classification.
+5. **Rollback if smoke fails:** the workflow shifts 100% traffic to the
+   previous revision via `gcloud run services update-traffic … --to-revisions`
+   and exits non-zero so the Actions tab surfaces the rollback. The
+   manual flow in [Rolling back](#rolling-back) remains for everything
+   else.
+
+**Required repo secrets:**
+
+| Secret | Value |
+|---|---|
+| `GCP_SA_KEY` | JSON key for a deploy service account. Roles needed: `roles/run.admin`, `roles/storage.admin` (Cloud Build pulls + pushes), `roles/iam.serviceAccountUser` on the runtime SA, and `roles/secretmanager.secretAccessor` on `gemini-api-key`. |
+| `GCP_PROJECT_ID` | e.g. `mlops-group-project`. |
+
+Create the deploy SA once, then add the JSON to the repo secrets:
+
+```bash
+PROJECT_ID=mlops-group-project
+SA_NAME=github-actions-deploy
+SA_EMAIL="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+PROJECT_NUMBER=$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')
+
+gcloud iam service-accounts create "$SA_NAME" \
+  --project="$PROJECT_ID" \
+  --display-name="GitHub Actions Cloud Run deployer"
+
+for ROLE in roles/run.admin roles/storage.admin roles/iam.serviceAccountUser roles/cloudbuild.builds.editor; do
+  gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+    --member="serviceAccount:${SA_EMAIL}" --role="$ROLE"
+done
+
+# Allow the deployer to act-as the Cloud Run runtime SA (the compute SA
+# the rolled-out revision will use).
+gcloud iam service-accounts add-iam-policy-binding \
+  "${PROJECT_NUMBER}-compute@developer.gserviceaccount.com" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role=roles/iam.serviceAccountUser
+
+gcloud secrets add-iam-policy-binding gemini-api-key \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role=roles/secretmanager.secretAccessor
+
+gcloud iam service-accounts keys create ./github-actions-deploy.json \
+  --iam-account="$SA_EMAIL"
+# Then: paste the JSON file's contents into the GCP_SA_KEY repo secret.
+# Don't commit the JSON file; delete it locally after adding the secret.
+```
+
+**Path filter — what triggers a deploy:**
+
+The deploy job runs on every `ci` success, but skips the deploy + smoke
+steps unless the head commit touched one of:
+
+- `app/**`
+- `requirements*.txt`
+- `Dockerfile`
+- `scripts/deploy.sh`
+
+Doc-only / extension-only / slides-only commits get a fast green tick
+with no Cloud Run revision created.
+
 ## Smoke-test the live URL
 
 ```bash

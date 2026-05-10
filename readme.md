@@ -188,3 +188,5 @@ pytest -m integration             # requires requirements-memory.txt + a real Ol
 ```
 
 CI runs the same `pytest -m "not integration"` on Python 3.11 against every PR. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+Pushes to `main` auto-deploy the FastAPI backend to Cloud Run after CI passes — see [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) and [`docs/deploy.md` § Automatic deploys](docs/deploy.md#automatic-deploys-cd) for the smoke-test + rollback flow and the required repo secrets.
