@@ -30,7 +30,7 @@ ENV_VARS_FILE="$(mktemp -t herding-cats-env.XXXXXX.yaml)"
 trap 'rm -f "$ENV_VARS_FILE"' EXIT
 cat > "$ENV_VARS_FILE" <<'YAML'
 LLM_PROVIDER: gemini
-GEMINI_MODEL: gemini-2.0-flash
+GEMINI_MODEL: gemini-2.5-flash
 RATE_LIMIT: 60/minute
 DAILY_QUOTA_PER_IP: "50"
 DAILY_LLM_BUDGET_USD: "5.0"
