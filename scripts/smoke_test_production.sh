@@ -34,9 +34,13 @@ curl_mlflow() {
 echo "Smoke-testing $API_URL  +  $MLFLOW_URL"
 echo
 
-# ---------- 1. FastAPI healthz ----------
-printf "1. GET %s/healthz ... " "$API_URL"
-if curl -sf "$API_URL/healthz" -o /dev/null; then
+# ---------- 1. FastAPI health ----------
+# /healthz is intentionally avoided: Google's edge intercepts that path before
+# it reaches Cloud Run (collides with a reserved Kubernetes-style health path)
+# and returns an HTML 404 even though FastAPI registers the route. /health is
+# the functionally identical endpoint that does reach the container.
+printf "1. GET %s/health ... " "$API_URL"
+if curl -sf "$API_URL/health" -o /dev/null; then
   echo "✓ 200"
 else
   echo "✗ failed (FastAPI may require auth — see scripts/deploy.sh --allow-unauthenticated)"
