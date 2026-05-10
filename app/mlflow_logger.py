@@ -1,4 +1,3 @@
-import hashlib
 import logging
 import os
 
@@ -27,18 +26,17 @@ def configure() -> None:
     mlflow.set_experiment(settings.MLFLOW_EXPERIMENT_NAME)
 
 
-def _truncate(s: str, n: int) -> str:
-    return s if len(s) <= n else s[: n - 1] + "…"
-
-
+# Privacy contract: this module logs ONLY anonymous metrics about the
+# classification call. URL, page_title, and any hash derived from them are
+# deliberately NOT logged here. URL/title leave the device only to reach the
+# LLM; they are never persisted on our infrastructure (no MLflow, no DB, no
+# logs). Eval-harness scripts under scripts/evaluate_*.py are a separate path
+# — those run against a labelled dataset of URLs we own, not user data.
 def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
     try:
         # Cheap when the cached token is fresh; refreshes ~10 min before
         # the 1-hour ID-token expiry. No-op on local file:// tracking.
         mlflow_auth.refresh_token_if_needed()
-        url_full = str(inputs.get("url", ""))
-        url_param = _truncate(url_full, settings.MLFLOW_URL_PARAM_MAX_CHARS)
-        url_hash = hashlib.sha256(url_full.encode("utf-8")).hexdigest()
         nested = mlflow.active_run() is not None
         with mlflow.start_run(nested=nested):
             mlflow.log_params(
@@ -47,16 +45,17 @@ def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
                     "prompt_version": output.get(
                         "prompt_version", settings.PROMPT_VERSION
                     ),
-                    "url": url_param,
-                    "page_title": inputs["page_title"],
                     "num_goals": len(inputs["goals"]),
                 }
             )
             mlflow.set_tags(
                 {
                     "classification": output.get("classification", "UNKNOWN"),
-                    "matched_goal": output.get("matched_goal") or "none",
-                    "url_sha256": url_hash,
+                    # Boolean presence flag — never the goal text itself,
+                    # which can echo the user's project names.
+                    "matched_goal_present": str(
+                        bool(output.get("matched_goal"))
+                    ).lower(),
                     # Essentiality tags so we can analyse how often each
                     # path fires in production. `essentiality_source` is
                     # "static_list" / "llm" / "none" (no nulls — MLflow
@@ -76,6 +75,8 @@ def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
         log.warning("mlflow log failed: %s", e)
 
 
+# Same privacy contract as log_classification: counts and latency only, no
+# event content (no URLs, titles, summary text).
 def log_compact(n_events: int, n_summaries: int, latency_ms: float) -> None:
     try:
         mlflow_auth.refresh_token_if_needed()
