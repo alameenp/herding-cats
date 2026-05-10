@@ -19,17 +19,25 @@ SECRET_NAME="${SECRET_NAME:-gemini-api-key}"
 # Production env. Tighten DAILY_QUOTA_PER_IP / DAILY_LLM_BUDGET_USD here as
 # usage stabilises. ALLOWED_ORIGINS_REGEX is intentionally narrow — it lets
 # the Chrome extension and any Cloud Run *.run.app forwarder through.
-ENV_VARS=(
-  "LLM_PROVIDER=gemini"
-  "GEMINI_MODEL=gemini-2.0-flash"
-  "RATE_LIMIT=60/minute"
-  "DAILY_QUOTA_PER_IP=50"
-  "DAILY_LLM_BUDGET_USD=5.0"
-  "ALLOWED_ORIGINS_REGEX=^(chrome-extension://.*|http://localhost:.*|https://.*\\.run\\.app)\$"
-  "CORS_ALLOWED_ORIGINS=chrome-extension://*,http://localhost:*"
-  "MEMORY_ENABLE=false"
-)
-ENV_VARS_FLAG="$(IFS=,; echo "${ENV_VARS[*]}")"
+# Production env vars. Written to a YAML file rather than --set-env-vars
+# because two of the values (CORS_ALLOWED_ORIGINS, ALLOWED_ORIGINS_REGEX)
+# contain `,` and `|` respectively — both of which are delimiter
+# candidates that gcloud's --set-env-vars uses, leading to "Bad syntax
+# for dict arg" errors however we try to escape them. YAML sidesteps the
+# whole class of issues: each value is just a string. See
+# https://cloud.google.com/sdk/gcloud/reference/run/deploy#--env-vars-file
+ENV_VARS_FILE="$(mktemp -t herding-cats-env.XXXXXX.yaml)"
+trap 'rm -f "$ENV_VARS_FILE"' EXIT
+cat > "$ENV_VARS_FILE" <<'YAML'
+LLM_PROVIDER: gemini
+GEMINI_MODEL: gemini-2.0-flash
+RATE_LIMIT: 60/minute
+DAILY_QUOTA_PER_IP: "50"
+DAILY_LLM_BUDGET_USD: "5.0"
+ALLOWED_ORIGINS_REGEX: '^(chrome-extension://.*|http://localhost:.*|https://.*\.run\.app)$'
+CORS_ALLOWED_ORIGINS: 'chrome-extension://*,http://localhost:*'
+MEMORY_ENABLE: "false"
+YAML
 
 echo "Deploying $SERVICE to $REGION (project=$PROJECT_ID)..."
 gcloud run deploy "$SERVICE" \
@@ -37,7 +45,7 @@ gcloud run deploy "$SERVICE" \
   --region "$REGION" \
   --source . \
   --allow-unauthenticated \
-  --set-env-vars "$ENV_VARS_FLAG" \
+  --env-vars-file "$ENV_VARS_FILE" \
   --set-secrets "GEMINI_API_KEY=${SECRET_NAME}:latest" \
   --concurrency 100 \
   --cpu 1 \
