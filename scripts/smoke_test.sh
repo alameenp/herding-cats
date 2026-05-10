@@ -31,7 +31,10 @@ hit() {
 }
 
 echo "Smoke-testing $URL"
-hit GET  /healthz 200
+# /healthz is intentionally skipped: Google's edge intercepts it before it
+# reaches Cloud Run (collides with a reserved Kubernetes-style health path),
+# so it returns Google's HTML 404 even though FastAPI registers the route.
+# /health is functionally identical and not affected.
 hit GET  /health  200
 hit POST /predict 200 \
   -H "Content-Type: application/json" \
