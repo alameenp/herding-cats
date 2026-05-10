@@ -110,6 +110,19 @@
           </label>
         </fieldset>
 
+        <label class="tone-option" for="nudgeAudioEnabled">
+          <input type="checkbox" id="nudgeAudioEnabled" />
+          <span>Spoken nudges (uses your system voice)</span>
+          <span class="muted small">
+            Off by default. Useful when wearing headphones. The nudge
+            text is read aloud in the voice that matches your tone.
+          </span>
+        </label>
+        <div class="row">
+          <button id="testVoice">Test voice</button>
+          <span class="status" id="testVoiceStatus"></span>
+        </div>
+
         <h2>Backend</h2>
         <label for="backendUrl">URL</label>
         <!--

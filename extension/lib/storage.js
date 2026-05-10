@@ -35,6 +35,9 @@ const DEFAULT_SETTINGS = {
   // nudge. See lib/config.js NUDGE_DELIVERY_DEFAULT for rationale.
   // Empty string means "use the compile-time default".
   nudgeDelivery: "",
+  // Whether the nudge text is also spoken aloud via chrome.tts. Off by
+  // default — useful for headphone users; surprising for everyone else.
+  nudgeAudioEnabled: false,
 };
 
 // `name === ""` is the signal "not configured yet" — the API client uses
@@ -107,6 +110,18 @@ export class Storage {
     if ((before.backendUrl || "") !== (merged.backendUrl || "")) {
       await this.set(KEYS.CACHE, {});
     }
+  }
+
+  // Convenience wrappers around the audio toggle. Kept as named methods
+  // because the call sites (fireNudge, options page) are scattered and
+  // shouldn't need to know that it lives on the settings record.
+  async getNudgeAudioEnabled() {
+    const s = await this.getSettings();
+    return Boolean(s.nudgeAudioEnabled);
+  }
+
+  async setNudgeAudioEnabled(value) {
+    await this.setSettings({ nudgeAudioEnabled: Boolean(value) });
   }
 
   async isEnabled() {

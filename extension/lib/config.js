@@ -58,6 +58,12 @@ export const THROTTLE_WINDOW_MS = 30_000;
 // timer resets so only the final state is classified.
 export const TAB_UPDATE_DEBOUNCE_MS = 3_000;
 
+// Threshold (seconds) before chrome.idle reports the user as idle.
+// Used both as the queryState window and the setDetectionInterval.
+// 5 minutes catches "stepped away from desk" without firing on the
+// micro-pauses every typist takes between sentences.
+export const IDLE_THRESHOLD_S = 5 * 60;
+
 // Cap on how many recent client-side events the service worker ships in
 // each /predict request body. Backend pydantic schema also caps at 20;
 // keep this ≤ that.

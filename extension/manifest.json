@@ -6,7 +6,7 @@
 
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA03Gp4lEd7uEtDVF3h7OwbRfTuXQiSGCZqdQfOTw/krzHAwZkuAqOSf3Af65FiTWBZ91Heeeu0TIvLNK4tjMC/sokKJIgJR3SXJBZW6RmiqkKmWUWSdAf0UU8AdvzvyAjW5wBGwjFyY8qBmlUG729LLHsW5p3w+qx+ogNMuy/az3XUpWW8MrtpTeh55rLy6cqqFSnGqPaTUv6ykm4KdJ3Jojff6rJamMcD5fABsjL3JJq8h6SgTbhkuLNfTRb611rb4M2jpz9QMXyZXsZ9jN+CdzSjUeXMxDPq1Fet3ziaea9wMG9v90xhYd+/djHokanKV9dcZdHbVEpeSHR4MgaqwIDAQAB",
 
-  "permissions": ["tabs", "storage", "alarms", "notifications", "idle", "scripting"],
+  "permissions": ["tabs", "storage", "alarms", "notifications", "idle", "scripting", "tts"],
   "host_permissions": [
     "https://herding-cats-api-*.run.app/*",
     "http://localhost:8000/*",

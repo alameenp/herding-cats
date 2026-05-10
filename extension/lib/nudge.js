@@ -16,6 +16,7 @@ import {
   NUDGE_DELIVERY_OPTIONS,
   NUDGE_THROTTLE_MS,
 } from "./config.js";
+import { isUserActive } from "./idle.js";
 
 export const NUDGE_LOG_KEY = "nudge_log";
 export const PENDING_NUDGE_PREFIX = "pending_nudge_";
@@ -145,6 +146,41 @@ async function _injectBanner(tabId, message, deps = {}) {
 }
 
 // ---------------------------------------------------------------------------
+// TTS — optional spoken nudge, opt-in via the Settings → "Spoken nudges"
+// toggle. Voice mapping picks a macOS-bundled voice per tone; if the
+// named voice isn't installed, chrome.tts silently falls back to the
+// system default rather than failing.
+// ---------------------------------------------------------------------------
+
+export function _voiceFor(tone) {
+  switch (tone) {
+    case "direct":
+      return { voiceName: "Alex", rate: 1.05, pitch: 1.0 };
+    case "dry_humor":
+      return { voiceName: "Daniel", rate: 1.0, pitch: 0.95 };
+    case "gentle":
+    default:
+      return { voiceName: "Samantha", rate: 0.95, pitch: 1.0 };
+  }
+}
+
+export async function speakNudge(text, tone, deps = {}) {
+  const tts =
+    deps.tts || (typeof chrome !== "undefined" ? chrome.tts : null);
+  if (!tts || !tts.speak || !text) return false;
+  const opts = { ..._voiceFor(tone), volume: 0.8, lang: "en-US" };
+  try {
+    tts.speak(text, opts);
+    return true;
+  } catch {
+    // chrome.tts.speak doesn't reject — it surfaces failures via the
+    // event callback. The try/catch is here for the synchronous-throw
+    // case (e.g. tts API exists but speak isn't a function).
+    return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Orchestrator
 // ---------------------------------------------------------------------------
 
@@ -163,6 +199,13 @@ export async function fireNudge(
   const domain = _domain(url);
   if (await isThrottled(storage, domain)) {
     return { fired: false, reason: "throttled" };
+  }
+
+  // Don't chastise someone who's away from the keyboard. Checked before
+  // the NUDGE_DELAY_MS sleep so an idle user doesn't see a 5 s-late
+  // banner pop in when they sit back down.
+  if (!(await isUserActive(deps))) {
+    return { fired: false, reason: "user_idle" };
   }
 
   const sleep = deps.sleep || ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -209,6 +252,19 @@ export async function fireNudge(
 
   if (wantsBanner) {
     bannerFired = await _injectBanner(tabId, nudge, deps);
+  }
+
+  // Spoken nudge — opt-in. Reads the saved setting + the user's tone
+  // each fire so a tone change in Settings takes effect immediately
+  // without a page reload. Errors here don't fail the nudge; the
+  // visual surfaces have already done the real work.
+  try {
+    if (await storage.getNudgeAudioEnabled()) {
+      const profile = await storage.getProfile();
+      await speakNudge(nudge, profile.tone, deps);
+    }
+  } catch {
+    /* never let a TTS hiccup break the nudge fire path */
   }
 
   // Record the nudge if any surface fired (or if we tried with both off
