@@ -37,6 +37,7 @@ DAILY_LLM_BUDGET_USD: "5.0"
 ALLOWED_ORIGINS_REGEX: '^(chrome-extension://.*|http://localhost:.*|https://.*\.run\.app)$'
 CORS_ALLOWED_ORIGINS: '["chrome-extension://*","http://localhost:*"]'
 MEMORY_ENABLE: "false"
+MLFLOW_TRACKING_URI: http://104.154.156.34:5000
 YAML
 
 echo "Deploying $SERVICE to $REGION (project=$PROJECT_ID)..."

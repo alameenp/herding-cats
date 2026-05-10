@@ -181,10 +181,40 @@ gcloud run services update herding-cats-api \
 
 ## MLflow tracking server
 
-A second Cloud Run service (`herding-cats-mlflow`) hosts the MLflow UI
-backed by Cloud SQL Postgres for metadata and a GCS bucket for artifacts.
-Once deployed, FastAPI logs every classification to it and the UI
-survives container redeploys.
+### Current state: external IP server
+
+Production currently logs to a team-owned MLflow server at
+`http://104.154.156.34:5000` (Compute Engine VM, MLflow 2.22.4, no auth).
+The URL is wired into [`scripts/deploy.sh`](../scripts/deploy.sh)'s
+`MLFLOW_TRACKING_URI` env var. FastAPI's `app/mlflow_auth.py` runs but
+the Bearer token it attaches is ignored by the unauth'd server — harmless,
+not load-bearing.
+
+**Workflow when the MLflow URL changes:**
+
+1. Edit the `MLFLOW_TRACKING_URI` line inside the YAML heredoc in
+   `scripts/deploy.sh` (no quoting needed for plain URLs).
+2. Redeploy FastAPI: `./scripts/deploy.sh`. The URL is read at deploy
+   time, baked into the revision's env vars — there is no runtime
+   override path.
+3. Verify: `./scripts/smoke_test_production.sh "$API_URL" "$MLFLOW_URL"`
+   should report a smoke-test run visible in the experiment.
+
+**Caveats with the current setup:**
+- Plain HTTP, no auth — anyone who can reach the IP can read/write runs.
+  Acceptable for a class project; not for anything regulated.
+- Artifacts are stored on the VM's local disk (`/home/wonjungy/mlflow-data/`),
+  not GCS. App-side logging is metric/param only, so this rarely matters
+  in practice — but if the VM dies, history is lost.
+- The VM is owned by another teammate; if it's deleted, FastAPI's MLflow
+  logging silently no-ops (the swallow-on-failure path in `app/mlflow_logger.py`).
+
+### Future migration: hosted Cloud Run + Cloud SQL
+
+The phases below describe replacing the IP server with a self-hosted
+MLflow Cloud Run service backed by Cloud SQL Postgres for metadata and a
+GCS bucket for artifacts. **Not currently in use** — left as a runbook
+for when we want to move off the team VM.
 
 **Cost:** ~$11/month — Cloud SQL `db-f1-micro` is the dominant cost
 (~$10/mo, runs even with no traffic). GCS Standard storage at <1 GB
@@ -280,11 +310,12 @@ and refreshes it ~10 min before its 1-hour expiry.
 
 ### Phase 5 — Wire FastAPI to log to the hosted MLflow
 
-After Phase 3, copy the printed URL into [`scripts/deploy.sh`](../scripts/deploy.sh)'s
-`ENV_VARS` array:
+After Phase 3, copy the printed URL into the YAML heredoc inside
+[`scripts/deploy.sh`](../scripts/deploy.sh) — replace the existing
+`MLFLOW_TRACKING_URI:` line:
 
-```bash
-"MLFLOW_TRACKING_URI=https://herding-cats-mlflow-<HASH>-uc.a.run.app"
+```yaml
+MLFLOW_TRACKING_URI: https://herding-cats-mlflow-<HASH>-uc.a.run.app
 ```
 
 Then redeploy FastAPI: `./scripts/deploy.sh`. Verify with the smoke test:
