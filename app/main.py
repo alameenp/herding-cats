@@ -2,6 +2,7 @@ import logging
 import logging.config
 import re
 import time
+import uuid
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -54,6 +55,8 @@ LOGGING_CONFIG = {
         "app": {"handlers": ["default"], "level": "INFO", "propagate": False},
     },
 }
+
+log = logging.getLogger(__name__)
 
 
 def _origins_to_regex(patterns: list[str]) -> str | None:
@@ -216,6 +219,20 @@ def predict(
     body: PredictRequest,
     background_tasks: BackgroundTasks,
 ):
+    # Short request id so the log line for one /predict call can be
+    # eyeballed against any others within seconds. Two consecutive
+    # `predict_received` lines with the same url= are the
+    # SPA-route-shuffle duplicate-call symptom that the extension's
+    # tab-update debounce is meant to prevent — see
+    # docs/deploy.md#debugging-production for the gcloud filter.
+    req_id = uuid.uuid4().hex[:8]
+    log.info(
+        "predict_received req=%s url=%s ip=%s",
+        req_id,
+        body.url,
+        _client_ip(request),
+    )
+
     if not classifier.is_loaded():
         raise HTTPException(status_code=503, detail="Model not loaded")
 
