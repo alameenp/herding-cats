@@ -1,13 +1,15 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 
 import {
   buildRequestBody,
+  cancelPendingTabUpdate,
+  debouncedTabUpdate,
   handleTabUpdate,
   recordClassification,
   shouldClassifyUrl,
   shouldThrottle,
 } from "../service_worker.js";
-import { THROTTLE_WINDOW_MS } from "../lib/config.js";
+import { TAB_UPDATE_DEBOUNCE_MS, THROTTLE_WINDOW_MS } from "../lib/config.js";
 import { Storage } from "../lib/storage.js";
 
 describe("shouldClassifyUrl", () => {
@@ -292,5 +294,66 @@ describe("handleTabUpdate caching", () => {
       title: "x",
     }, { storage, api });
     expect(api.predict).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// debouncedTabUpdate: SPAs (LinkedIn, Instagram, Twitter) fire onUpdated
+// many times per "page load" with subtly different URLs. Coalesce them.
+// Each test uses a unique tabId so the module-level pendingUpdates map
+// can't cross-contaminate.
+// ---------------------------------------------------------------------------
+describe("debouncedTabUpdate", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("coalesces two events within the window into one handler call with the latest tab", () => {
+    const handler = vi.fn();
+    const tab1 = { url: "https://linkedin.com/feed/?a=1", title: "LinkedIn" };
+    const tab2 = { url: "https://linkedin.com/feed/?a=2", title: "LinkedIn" };
+
+    debouncedTabUpdate(101, tab1, { handler });
+    vi.advanceTimersByTime(TAB_UPDATE_DEBOUNCE_MS - 100);
+    debouncedTabUpdate(101, tab2, { handler });
+    // Still inside the window after the second call's reset.
+    vi.advanceTimersByTime(TAB_UPDATE_DEBOUNCE_MS - 1);
+    expect(handler).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(2);
+    expect(handler).toHaveBeenCalledTimes(1);
+    // Latest tab object wins, not the first.
+    expect(handler.mock.calls[0][1]).toBe(tab2);
+  });
+
+  it("two events spaced longer than the window each fire the handler", () => {
+    const handler = vi.fn();
+    const tab1 = { url: "https://example.com/a", title: "a" };
+    const tab2 = { url: "https://example.com/b", title: "b" };
+
+    debouncedTabUpdate(102, tab1, { handler });
+    vi.advanceTimersByTime(TAB_UPDATE_DEBOUNCE_MS + 1);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(handler.mock.calls[0][1]).toBe(tab1);
+
+    debouncedTabUpdate(102, tab2, { handler });
+    vi.advanceTimersByTime(TAB_UPDATE_DEBOUNCE_MS + 1);
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler.mock.calls[1][1]).toBe(tab2);
+  });
+
+  it("cancelPendingTabUpdate during the window stops the handler from firing", () => {
+    const handler = vi.fn();
+    const tab = { url: "https://example.com/x", title: "x" };
+
+    debouncedTabUpdate(103, tab, { handler });
+    vi.advanceTimersByTime(TAB_UPDATE_DEBOUNCE_MS - 100);
+    cancelPendingTabUpdate(103);
+    vi.advanceTimersByTime(10_000); // way past the window
+
+    expect(handler).not.toHaveBeenCalled();
   });
 });

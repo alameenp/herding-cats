@@ -14,6 +14,7 @@ import {
   HOST_DENYLIST,
   RECENT_EVENTS_FOR_REQUEST,
   SCHEME_DENYLIST,
+  TAB_UPDATE_DEBOUNCE_MS,
   THROTTLE_WINDOW_MS,
 } from "./lib/config.js";
 import { isEssentialUrl } from "./lib/essential-domains.js";
@@ -94,17 +95,53 @@ export function buildRequestBody(tab, goals, recentEvents, userProfile) {
 // map resets, which is fine — at worst we re-classify once.
 const recentByTab = new Map();
 
+// In-memory debounce timers, keyed by tabId. SPAs fire chrome.tabs.onUpdated
+// multiple times per page load; we coalesce those into a single
+// handleTabUpdate call against the *last* tab object seen in the window.
+// Same eviction reasoning as recentByTab — losing this on worker restart
+// just means the next onUpdated burst gets debounced from scratch.
+const pendingUpdates = new Map();
+
+// Schedule (or reschedule) a handleTabUpdate for a tab. Each call resets the
+// timer for that tab; the inner handler only fires once the burst settles.
+// Exported so tests can drive it directly with vi.useFakeTimers() instead of
+// having to fake chrome.tabs.onUpdated.
+export function debouncedTabUpdate(tabId, tab, deps = {}) {
+  const handler = deps.handler || handleTabUpdate;
+  const windowMs =
+    deps.windowMs == null ? TAB_UPDATE_DEBOUNCE_MS : deps.windowMs;
+
+  const existing = pendingUpdates.get(tabId);
+  if (existing) clearTimeout(existing);
+
+  const t = setTimeout(() => {
+    pendingUpdates.delete(tabId);
+    Promise.resolve(handler(tabId, tab, deps)).catch((err) => {
+      console.warn("[herding-cats] tab update handler failed", err);
+    });
+  }, windowMs);
+  pendingUpdates.set(tabId, t);
+}
+
+// Cancel any pending debounced update for a tab. Called from
+// chrome.tabs.onRemoved so a closed tab doesn't fire a stale handler
+// 3 s later against a stale tab object.
+export function cancelPendingTabUpdate(tabId) {
+  const t = pendingUpdates.get(tabId);
+  if (t) clearTimeout(t);
+  pendingUpdates.delete(tabId);
+}
+
 // Top-level guard so the test harness can import this module without
 // registering listeners against a non-existent chrome.* runtime.
 if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (changeInfo.status !== "complete") return;
-    handleTabUpdate(tabId, tab).catch((err) => {
-      console.warn("[herding-cats] tab update handler failed", err);
-    });
+    debouncedTabUpdate(tabId, tab);
   });
 
   chrome.tabs.onRemoved.addListener((tabId) => {
+    cancelPendingTabUpdate(tabId);
     recentByTab.delete(tabId);
     const storage = new Storage();
     storage.clearTabResult(tabId).catch(() => {});

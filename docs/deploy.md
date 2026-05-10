@@ -163,6 +163,45 @@ Filter on the structured warnings the app emits, e.g.:
 * `mlflow_log_failed dep=mlflow op=log_classification exc=…`
 * `memory_write_failed dep=chromadb op=add_event exc=…`
 
+### Debugging production
+
+Each `/predict` call emits a one-line `predict_received` log with a short
+correlation id, the request URL, and the client IP:
+
+```
+INFO predict_received req=a1b2c3d4 url=https://example.com/x ip=1.2.3.4
+```
+
+Useful queries:
+
+```bash
+# Stream live request volume.
+gcloud logging tail \
+  'resource.type="cloud_run_revision"
+   AND resource.labels.service_name="herding-cats-api"
+   AND textPayload=~"predict_received"' \
+  --project mlops-group-project
+
+# Pull the last 50 predict calls into a single column for eyeballing.
+gcloud logging read \
+  'resource.type="cloud_run_revision"
+   AND resource.labels.service_name="herding-cats-api"
+   AND textPayload=~"predict_received"' \
+  --project mlops-group-project --limit 50 \
+  --format='value(timestamp,textPayload)' --order=desc
+```
+
+**Spotting the SPA duplicate-call bug:** two `predict_received` lines for
+the same URL within ~1 s come from a single page open that the extension
+debounce should have collapsed. If you see this on LinkedIn / Instagram /
+Twitter, either `TAB_UPDATE_DEBOUNCE_MS` (in `extension/lib/config.js`)
+needs bumping or the canonicalization strip list is missing a tracking
+param the SPA is mutating mid-load.
+
+For one-off latency or error investigations, click the **Logs URL** that
+`gcloud run deploy` prints — it deep-links into the Cloud Console with
+the right service+revision filter pre-applied.
+
 ### Updating just the env vars
 
 ```bash

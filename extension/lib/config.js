@@ -49,6 +49,15 @@ export const REQUEST_TIMEOUT_MS = 30_000;
 // SPA route change.
 export const THROTTLE_WINDOW_MS = 30_000;
 
+// Debounce window for chrome.tabs.onUpdated. SPAs (LinkedIn, Instagram,
+// Twitter) fire onUpdated multiple times per page load with subtly
+// different URLs — each canonicalises differently and misses the cache,
+// producing several /predict calls per real page open. We wait this
+// long after the most recent fire before running handleTabUpdate; if
+// another onUpdated for the same tab arrives within the window, the
+// timer resets so only the final state is classified.
+export const TAB_UPDATE_DEBOUNCE_MS = 3_000;
+
 // Cap on how many recent client-side events the service worker ships in
 // each /predict request body. Backend pydantic schema also caps at 20;
 // keep this ≤ that.
