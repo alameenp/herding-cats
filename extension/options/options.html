@@ -147,6 +147,25 @@
       </section>
 
       <section id="tab-stats" class="panel" hidden>
+        <section id="daily-summary" class="daily-summary">
+          <h2>Today's summary</h2>
+          <p class="muted small" id="daily-summary-empty">
+            Your daily summary will appear after 8 PM.
+          </p>
+          <div id="daily-summary-content" hidden>
+            <div id="daily-summary-text" class="summary-text"></div>
+            <h3>Wins</h3>
+            <ul id="daily-summary-wins" class="summary-bullets"></ul>
+            <h3>Gaps</h3>
+            <ul id="daily-summary-gaps" class="summary-bullets"></ul>
+            <div
+              id="daily-summary-tomorrow"
+              class="summary-tomorrow"
+              hidden
+            ></div>
+          </div>
+        </section>
+
         <h2>Recent activity</h2>
         <p class="muted">
           Last 200 classifications, kept locally. Clear them any time.

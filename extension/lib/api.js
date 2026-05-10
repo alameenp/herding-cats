@@ -96,6 +96,39 @@ export class HerdingCatsAPI {
     return await resp.json();
   }
 
+  async summary({ events, focus_log, active_goals, user_profile }) {
+    // Same shape rules as predict — only include user_profile when the
+    // name is non-empty so the backend's defaults kick in for anonymous
+    // installs.
+    const body = {
+      events: events || [],
+      focus_log: focus_log || {},
+      active_goals: active_goals || [],
+    };
+    if (user_profile && user_profile.name && user_profile.name.length > 0) {
+      body.user_profile = {
+        name: user_profile.name,
+        tone: user_profile.tone || "gentle",
+      };
+    }
+
+    const resp = await this._request("/summary", {
+      method: "POST",
+      headers: this._headers(),
+      body: JSON.stringify(body),
+    });
+    if (resp.status === 429) {
+      throw new QuotaExceededError(await _detail(resp));
+    }
+    if (resp.status === 503) {
+      throw new ServiceDegradedError(await _detail(resp));
+    }
+    if (!resp.ok) {
+      throw new Error(`summary ${resp.status}: ${await _detail(resp)}`);
+    }
+    return await resp.json();
+  }
+
   async extractGoals(text) {
     const resp = await this._request("/extract-goals", {
       method: "POST",

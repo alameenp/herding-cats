@@ -137,6 +137,36 @@ class ExtractGoalsResponse(BaseModel):
     goals: list[str] = Field(..., max_length=50)
 
 
+class SummaryRequest(BaseModel):
+    """End-of-day review payload from the extension. The service worker
+    builds this from chrome.storage.local at 8 PM and POSTs it to /summary;
+    no server-side aggregation is involved.
+
+    `events` allows min_length=0 so an empty/quiet day still validates —
+    the summarizer short-circuits to a "quiet day" reply without calling
+    the LLM in that case.
+    """
+
+    events: list[RecentEvent] = Field(..., min_length=0, max_length=500)
+    # Per-goal accumulated minutes from extension/lib/focus-tracker.js.
+    # `dict[str, float]` mirrors the focus_log_<date> shape exactly.
+    focus_log: dict[str, float] = Field(default_factory=dict)
+    active_goals: list[str] = Field(default_factory=list, max_length=20)
+    user_profile: Optional[UserProfile] = None
+
+
+class SummaryResponse(BaseModel):
+    """3-paragraph review + structured wins/gaps/suggestion. The extension
+    renders the paragraphs verbatim and turns wins/gaps into bullet
+    lists, so the LLM-generated text needs to read naturally without any
+    extension-side post-processing."""
+
+    summary: str = Field(..., max_length=2000)
+    wins: list[str] = Field(default_factory=list, max_length=5)
+    gaps: list[str] = Field(default_factory=list, max_length=3)
+    tomorrow_suggestion: Optional[str] = Field(None, max_length=300)
+
+
 class HealthResponse(BaseModel):
     # Empty `protected_namespaces` lets us keep the `model_loaded` and
     # `llm_model` fields without tripping pydantic's "model_"

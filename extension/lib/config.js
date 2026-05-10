@@ -64,6 +64,31 @@ export const TAB_UPDATE_DEBOUNCE_MS = 3_000;
 // micro-pauses every typist takes between sentences.
 export const IDLE_THRESHOLD_S = 5 * 60;
 
+// ---------------------------------------------------------------------------
+// Focus tracking — positive reinforcement + break suggestions
+// ---------------------------------------------------------------------------
+
+// Minutes of accumulated active dwell on a single PRODUCTIVE goal in one
+// day before the celebration toast fires. 25 min is a Pomodoro; long
+// enough to feel earned, short enough that most users hit it daily.
+export const FOCUS_CELEBRATION_THRESHOLD_MIN = 25;
+
+// Minutes before the break-suggestion toast fires for the same goal.
+// Roughly 2x the celebration mark — far enough out that the two don't
+// fire together; close enough that an over-focused user gets a nudge to
+// rest before the long-hours fatigue sets in.
+export const FOCUS_BREAK_SUGGESTION_MIN = 60;
+
+// Rotated deterministically by day-of-year, so all users get the same
+// suggestion on the same calendar day (debuggable, predictable). No
+// multi-armed bandit — the data is too thin to learn from.
+export const BREAK_SUGGESTIONS = [
+  "Walk for 5 min",
+  "20-20-20 eye rule",
+  "Hydrate",
+  "Stretch",
+];
+
 // Cap on how many recent client-side events the service worker ships in
 // each /predict request body. Backend pydantic schema also caps at 20;
 // keep this ≤ that.

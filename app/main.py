@@ -14,7 +14,7 @@ from slowapi import Limiter
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
-from app import abuse, mlflow_logger
+from app import abuse, mlflow_logger, summarizer
 from app.config import settings
 from app.constants import GUARDED_ORIGIN_PATH_SKIP
 from app.extractor import extract_goals_from_text
@@ -30,6 +30,8 @@ from app.schemas import (
     HealthResponse,
     PredictRequest,
     PredictResponse,
+    SummaryRequest,
+    SummaryResponse,
 )
 
 
@@ -345,6 +347,63 @@ def compact_endpoint(
         latency_ms=latency_ms,
     )
     return CompactResponse(summaries=summaries)
+
+
+@app.post("/summary", response_model=SummaryResponse)
+@limiter.limit(settings.RATE_LIMIT or settings.UNLIMITED_RATE)
+def summary_endpoint(
+    request: Request,
+    body: SummaryRequest,
+    background_tasks: BackgroundTasks,
+):
+    """End-of-day review. Same abuse posture as /predict (per-IP daily
+    quota + per-instance budget cap), with one twist: an empty-events
+    request short-circuits inside summarizer.summarize_day without an
+    LLM call, so the quota/budget hit is skipped too.
+    """
+    if not classifier.is_loaded():
+        raise HTTPException(status_code=503, detail="Model not loaded")
+    if not classifier.check_llm():
+        raise HTTPException(status_code=503, detail="LLM provider not available")
+
+    byo = abuse.is_byo_key_request(request.headers)
+    ip = _client_ip(request)
+
+    is_quiet_day = not body.events
+    # Skip the quota/budget bookkeeping for the no-LLM path so a user
+    # whose extension fires every evening at 8 PM doesn't burn their
+    # daily quota on quiet weekends.
+    if not is_quiet_day:
+        if not byo and not abuse.check_and_increment_quota(
+            ip, settings.DAILY_QUOTA_PER_IP
+        ):
+            raise HTTPException(
+                status_code=429,
+                detail="daily quota exceeded — bring your own API key for unlimited use",
+            )
+        if not byo and not abuse.check_budget():
+            abuse.decrement_quota(ip)
+            raise HTTPException(
+                status_code=503, detail="service paused — daily budget reached"
+            )
+
+    start = time.perf_counter()
+    response = summarizer.summarize_day(classifier.llm, body)
+    latency_ms = (time.perf_counter() - start) * 1000.0
+
+    if not is_quiet_day and not byo:
+        abuse.add_to_budget(abuse.estimated_cost_per_call(settings.LLM_PROVIDER))
+
+    total_focus = float(sum(body.focus_log.values()))
+    background_tasks.add_task(
+        mlflow_logger.log_summary,
+        n_events=len(body.events),
+        n_active_goals=len(body.active_goals),
+        total_focus_minutes=total_focus,
+        latency_ms=latency_ms,
+        skipped=is_quiet_day,
+    )
+    return response
 
 
 @app.get("/goals", response_model=list[Goal])

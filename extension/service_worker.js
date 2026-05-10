@@ -18,9 +18,23 @@ import {
   THROTTLE_WINDOW_MS,
 } from "./lib/config.js";
 import { isEssentialUrl } from "./lib/essential-domains.js";
+import {
+  endSession,
+  getActiveSession,
+  getTodaysFocus,
+  maybeFireBreakSuggestion,
+  maybeFireCelebration,
+  startSession,
+  todayKey,
+} from "./lib/focus-tracker.js";
+import { setupIdleListener } from "./lib/idle.js";
 import { fireNudge, handleNudgeButtonClick } from "./lib/nudge.js";
 import { Storage } from "./lib/storage.js";
 import { canonicalizeUrl } from "./lib/url-canonical.js";
+
+const DAILY_SUMMARY_ALARM = "daily_summary";
+const LAST_SUMMARY_KEY = "last_summary";
+const SUMMARY_NOTIFICATION_PREFIX = "summary-";
 
 // Synthetic result the static essential filter writes to the per-tab cache.
 // The LLM path produces the same shape but with `essentiality_source: "llm"`
@@ -132,6 +146,105 @@ export function cancelPendingTabUpdate(tabId) {
   pendingUpdates.delete(tabId);
 }
 
+// End the current focus session (if any) and fire the celebration / break
+// notifications if this end-of-session crossed the relevant threshold.
+// Exported so the test suite can drive it directly without a chrome.* env.
+export async function endSessionAndCheckThresholds(storage, deps = {}) {
+  const ended = await endSession(storage, deps);
+  if (!ended.goal) return ended;
+  await maybeFireCelebration(storage, ended, deps);
+  await maybeFireBreakSuggestion(storage, ended, deps);
+  return ended;
+}
+
+// ---------------------------------------------------------------------------
+// Daily summary alarm (8 PM local time)
+// ---------------------------------------------------------------------------
+
+// Returns the timestamp of the next 8:00 PM local time. If we're already
+// past 8 PM today, returns 8 PM tomorrow. Pure helper so tests can drive
+// it with an injected `now`.
+export function nextEightPm(now = new Date()) {
+  const target = new Date(now);
+  target.setHours(20, 0, 0, 0);
+  if (target <= now) target.setDate(target.getDate() + 1);
+  return target.getTime();
+}
+
+// Run the end-of-day summary. Reads today's events / focus_log / goals /
+// profile from storage, calls /summary, writes the response under
+// last_summary, fires a notification linking to the options Stats tab.
+// Empty events skip the backend call entirely (mirrors summarizer's
+// quiet-day path) so we don't burn an LLM-quota slot on truly idle days.
+export async function runDailySummary(deps = {}) {
+  const storage = deps.storage || new Storage();
+  const today = todayKey((deps.now || Date.now)());
+
+  const events = await storage.getEvents();
+  const todays = (events || []).filter((e) => {
+    if (!e || !e.timestamp) return false;
+    return String(e.timestamp).startsWith(today);
+  });
+
+  if (todays.length === 0) {
+    return { skipped: true, reason: "no_events" };
+  }
+
+  const focusLog = await getTodaysFocus(storage, deps);
+  const goals = await storage.getGoals();
+  const profile = await storage.getProfile();
+
+  const api = deps.api || (await HerdingCatsAPI.fromStorage(storage));
+  let resp;
+  try {
+    resp = await api.summary({
+      events: todays,
+      focus_log: focusLog,
+      active_goals: goals,
+      user_profile: profile,
+    });
+  } catch (err) {
+    console.warn("[herding-cats] daily summary failed", err);
+    return { skipped: true, reason: "api_error", error: String(err) };
+  }
+
+  await storage.set(LAST_SUMMARY_KEY, { date: today, ...resp });
+
+  // Fire notification — clicking opens the options page at the Stats tab,
+  // which knows how to render last_summary (see options/options.js).
+  const notifications =
+    deps.notifications ||
+    (typeof chrome !== "undefined" ? chrome.notifications : null);
+  const runtime =
+    deps.runtime || (typeof chrome !== "undefined" ? chrome.runtime : null);
+  if (notifications && notifications.create) {
+    try {
+      await notifications.create(`${SUMMARY_NOTIFICATION_PREFIX}${today}`, {
+        type: "basic",
+        iconUrl:
+          runtime && runtime.getURL
+            ? runtime.getURL("icons/icon-128.png")
+            : "icons/icon-128.png",
+        title: "Your day, summarized →",
+        message: resp.summary
+          ? resp.summary.split("\n\n")[0].slice(0, 120)
+          : "Click to view today's review.",
+        requireInteraction: false,
+      });
+    } catch {
+      /* swallow — notification failures shouldn't fail the summary write */
+    }
+  }
+  return { skipped: false, summary: resp };
+}
+
+// Schedule the next 8 PM alarm. Idempotent — chrome.alarms.create with the
+// same name overwrites the existing one.
+function scheduleDailySummaryAlarm() {
+  if (typeof chrome === "undefined" || !chrome.alarms) return;
+  chrome.alarms.create(DAILY_SUMMARY_ALARM, { when: nextEightPm() });
+}
+
 // Top-level guard so the test harness can import this module without
 // registering listeners against a non-existent chrome.* runtime.
 if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
@@ -149,6 +262,48 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
     // leak `pending_nudge_<tabId>` forever. Same for the throttle map
     // entry above.
     storage.clearPendingNudge(tabId).catch(() => {});
+    // End the focus session if the tab being closed was the active one.
+    // Other-tab closes don't credit time — guard with the active session
+    // tabId so a background-tab close while a focused tab is still being
+    // worked on doesn't prematurely accrue minutes.
+    const active = getActiveSession();
+    if (active && active.tabId === tabId) {
+      endSessionAndCheckThresholds(storage).catch(() => {});
+    }
+  });
+
+  // Tab focus change → previous session ends. We don't restart here;
+  // the next handleTabUpdate (or onActivated against a tab whose
+  // classification we already cached) will start the new session.
+  if (chrome.tabs.onActivated) {
+    chrome.tabs.onActivated.addListener(() => {
+      endSessionAndCheckThresholds(new Storage()).catch(() => {});
+    });
+  }
+
+  // Browser lost focus entirely (cmd-tab to another app) → end session.
+  // chrome.windows.WINDOW_ID_NONE is the documented signal for "no window
+  // is focused". Some test/headless contexts don't expose chrome.windows;
+  // guard accordingly.
+  if (chrome.windows && chrome.windows.onFocusChanged) {
+    chrome.windows.onFocusChanged.addListener((windowId) => {
+      const NONE =
+        (chrome.windows && chrome.windows.WINDOW_ID_NONE) || -1;
+      if (windowId === NONE) {
+        endSessionAndCheckThresholds(new Storage()).catch(() => {});
+      }
+    });
+  }
+
+  // Idle subscription. Going idle/locked ends the session immediately
+  // (so a 25 min "focus" that was actually 24 min + a coffee break
+  // doesn't get credit for the coffee break). Coming back to active is
+  // a no-op here — the next page interaction will re-classify and
+  // restart the session.
+  setupIdleListener((state) => {
+    if (state === "idle" || state === "locked") {
+      endSessionAndCheckThresholds(new Storage()).catch(() => {});
+    }
   });
 
   // Notification action buttons. Both buttons clear the notification;
@@ -176,6 +331,44 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
           sendResponse({ ok: false, error: String(err) });
         });
       return true; // keep the message channel open for async sendResponse
+    });
+  }
+
+  // Daily summary alarm — schedule on install/update and re-schedule
+  // after each fire. We also call scheduleDailySummaryAlarm() right here
+  // (top-level on worker start) so a user who never triggers an install
+  // event still gets the alarm registered.
+  if (chrome.alarms) {
+    scheduleDailySummaryAlarm();
+    if (chrome.runtime && chrome.runtime.onInstalled) {
+      chrome.runtime.onInstalled.addListener(() => scheduleDailySummaryAlarm());
+    }
+    chrome.alarms.onAlarm.addListener(async (alarm) => {
+      if (alarm.name !== DAILY_SUMMARY_ALARM) return;
+      try {
+        await runDailySummary();
+      } finally {
+        scheduleDailySummaryAlarm();
+      }
+    });
+  }
+
+  // Click handler for the summary notification — open the options Stats
+  // tab where the rendered summary lives. parseSummaryNotificationId
+  // ignores non-summary notifications (the nudge handler already runs
+  // for those via onButtonClicked / onClicked).
+  if (chrome.notifications && chrome.notifications.onClicked) {
+    chrome.notifications.onClicked.addListener((notifId) => {
+      if (typeof notifId !== "string" || !notifId.startsWith(SUMMARY_NOTIFICATION_PREFIX)) {
+        return;
+      }
+      try {
+        const url = chrome.runtime.getURL("options/options.html?tab=stats");
+        chrome.tabs.create({ url });
+        chrome.notifications.clear(notifId).catch(() => {});
+      } catch (err) {
+        console.warn("[herding-cats] summary notification click failed", err);
+      }
     });
   }
 }
@@ -310,6 +503,14 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
     if (typeof chrome !== "undefined" && chrome.action && chrome.action.setBadgeText) {
       await chrome.action.setBadgeText({ tabId, text: "" });
     }
+
+    // Focus tracking: end any prior session (credit its accumulated time)
+    // and start a new one against this classification. Only PRODUCTIVE
+    // sessions with a matched_goal accrue minutes — endSession knows that.
+    // Threshold-crossing notifications (celebration / break) fire from
+    // endSessionAndCheckThresholds.
+    await endSessionAndCheckThresholds(storage, deps);
+    startSession(tabId, result.classification, result.matched_goal, deps);
 
     // Fire the nudge if the LLM produced one. Internal checks (null
     // nudge, throttle, essentiality) live inside fireNudge so this call
