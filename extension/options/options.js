@@ -98,7 +98,59 @@ function _selectedTone() {
   return checked ? checked.value : "gentle";
 }
 
+function _todayKey(now = new Date()) {
+  // Mirror of focus-tracker.todayKey — duplicated rather than imported so
+  // this module doesn't pull in the focus-tracker state machine just for
+  // a date format. If you change one, change the other (8 lines, low risk).
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+async function renderDailySummary(storage) {
+  const last = await storage.get("last_summary");
+  const empty = document.getElementById("daily-summary-empty");
+  const content = document.getElementById("daily-summary-content");
+  // Stale (yesterday's) summaries don't render — the user should see
+  // "appear after 8 PM" today, not yesterday's review.
+  if (!last || !last.date || last.date !== _todayKey()) {
+    empty.removeAttribute("hidden");
+    content.setAttribute("hidden", "");
+    return;
+  }
+  empty.setAttribute("hidden", "");
+  content.removeAttribute("hidden");
+
+  document.getElementById("daily-summary-text").textContent = last.summary || "";
+
+  const wins = document.getElementById("daily-summary-wins");
+  wins.innerHTML = "";
+  for (const w of last.wins || []) {
+    const li = document.createElement("li");
+    li.textContent = w;
+    wins.appendChild(li);
+  }
+
+  const gaps = document.getElementById("daily-summary-gaps");
+  gaps.innerHTML = "";
+  for (const g of last.gaps || []) {
+    const li = document.createElement("li");
+    li.textContent = g;
+    gaps.appendChild(li);
+  }
+
+  const tomorrow = document.getElementById("daily-summary-tomorrow");
+  if (last.tomorrow_suggestion) {
+    tomorrow.textContent = last.tomorrow_suggestion;
+    tomorrow.removeAttribute("hidden");
+  } else {
+    tomorrow.setAttribute("hidden", "");
+  }
+}
+
 async function renderStats(storage) {
+  await renderDailySummary(storage);
   const events = (await storage.getEvents()) || [];
   const ul = document.getElementById("events");
   ul.innerHTML = "";

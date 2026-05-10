@@ -91,3 +91,44 @@ def log_compact(n_events: int, n_summaries: int, latency_ms: float) -> None:
             )
     except Exception as e:
         log.warning("mlflow log_compact failed: %s", e)
+
+
+_SUMMARY_EXPERIMENT_NAME = "summary_runs"
+
+
+def log_summary(
+    n_events: int,
+    n_active_goals: int,
+    total_focus_minutes: float,
+    latency_ms: float,
+    *,
+    skipped: bool = False,
+) -> None:
+    """Log a /summary call to its own MLflow experiment so daily-summary
+    runs don't clutter the per-classification experiment. The experiment
+    is created lazily on first use."""
+    try:
+        mlflow_auth.refresh_token_if_needed()
+        client = mlflow.tracking.MlflowClient()
+        exp = client.get_experiment_by_name(_SUMMARY_EXPERIMENT_NAME)
+        exp_id = (
+            exp.experiment_id
+            if exp is not None
+            else client.create_experiment(_SUMMARY_EXPERIMENT_NAME)
+        )
+        # `experiment_id=` keeps the active-experiment global out of it —
+        # the inference path's set_experiment("focuslens_classify") still
+        # owns that pointer and isn't disturbed.
+        with mlflow.start_run(experiment_id=exp_id):
+            mlflow.log_params({"endpoint": "summary"})
+            mlflow.set_tags({"skipped": str(bool(skipped)).lower()})
+            mlflow.log_metrics(
+                {
+                    "n_events": float(n_events),
+                    "n_active_goals": float(n_active_goals),
+                    "total_focus_minutes": float(total_focus_minutes),
+                    "latency_ms": float(latency_ms),
+                }
+            )
+    except Exception as e:
+        log.warning("mlflow log_summary failed: %s", e)

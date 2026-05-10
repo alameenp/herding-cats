@@ -196,3 +196,34 @@ button.primary:hover { background: var(--sage-dark); border-color: var(--sage-da
 .events .cls[data-cls="NEUTRAL"] { color: var(--muted); }
 .events .cls[data-cls="OFF-TRACK"] { color: var(--warn); }
 .events .url { color: var(--muted); }
+
+/* Daily summary block — sits above the recent-activity list. */
+.daily-summary { margin-bottom: 24px; }
+.summary-text {
+  white-space: pre-wrap;
+  line-height: 1.5;
+  font-size: 14px;
+  margin: 8px 0 16px 0;
+}
+.summary-bullets {
+  list-style: disc;
+  padding-left: 22px;
+  margin: 4px 0 16px 0;
+}
+.summary-bullets li {
+  font-size: 13px;
+  padding: 2px 0;
+}
+.summary-tomorrow {
+  background: rgba(122, 155, 122, 0.12); /* sage @ 12% */
+  border-left: 3px solid var(--sage);
+  padding: 10px 12px;
+  border-radius: 4px;
+  font-size: 13px;
+  margin-top: 8px;
+}
+.summary-tomorrow::before {
+  content: "Tomorrow: ";
+  color: var(--sage-dark);
+  font-weight: 600;
+}
