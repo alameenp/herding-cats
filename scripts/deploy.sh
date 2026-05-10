@@ -35,7 +35,7 @@ RATE_LIMIT: 60/minute
 DAILY_QUOTA_PER_IP: "50"
 DAILY_LLM_BUDGET_USD: "5.0"
 ALLOWED_ORIGINS_REGEX: '^(chrome-extension://.*|http://localhost:.*|https://.*\.run\.app)$'
-CORS_ALLOWED_ORIGINS: 'chrome-extension://*,http://localhost:*'
+CORS_ALLOWED_ORIGINS: '["chrome-extension://*","http://localhost:*"]'
 MEMORY_ENABLE: "false"
 YAML
 
