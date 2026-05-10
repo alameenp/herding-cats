@@ -29,7 +29,12 @@ ENV_VARS=(
   "CORS_ALLOWED_ORIGINS=chrome-extension://*,http://localhost:*"
   "MEMORY_ENABLE=false"
 )
-ENV_VARS_FLAG="$(IFS=,; echo "${ENV_VARS[*]}")"
+# `gcloud --set-env-vars` defaults to comma as the dict separator. Some of
+# our values (CORS_ALLOWED_ORIGINS) contain commas of their own, which
+# splits in the wrong place ("Bad syntax for dict arg: [http://...]").
+# The `^|^` prefix tells gcloud to use `|` as the separator instead so
+# embedded commas are unambiguous. See `gcloud topic escaping`.
+ENV_VARS_FLAG="^|^$(IFS='|'; echo "${ENV_VARS[*]}")"
 
 echo "Deploying $SERVICE to $REGION (project=$PROJECT_ID)..."
 gcloud run deploy "$SERVICE" \
