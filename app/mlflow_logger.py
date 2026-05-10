@@ -4,6 +4,7 @@ import os
 
 import mlflow
 
+from app import mlflow_auth
 from app.config import settings
 
 log = logging.getLogger(__name__)
@@ -17,6 +18,10 @@ def configure() -> None:
     )
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "1")
     mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
+    # Service-to-service auth for the hosted (HTTP) tracking server. No-op
+    # for file:// URIs, which is the local-dev path. Must run BEFORE the
+    # set_experiment call below — set_experiment hits the server.
+    mlflow_auth.configure_auth_for_tracking_uri(settings.MLFLOW_TRACKING_URI)
     mlflow.set_experiment(settings.MLFLOW_EXPERIMENT_NAME)
 
 
@@ -26,6 +31,9 @@ def _truncate(s: str, n: int) -> str:
 
 def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
     try:
+        # Cheap when the cached token is fresh; refreshes ~10 min before
+        # the 1-hour ID-token expiry. No-op on local file:// tracking.
+        mlflow_auth.refresh_token_if_needed()
         url_full = str(inputs.get("url", ""))
         url_param = _truncate(url_full, settings.MLFLOW_URL_PARAM_MAX_CHARS)
         url_hash = hashlib.sha256(url_full.encode("utf-8")).hexdigest()
@@ -68,6 +76,7 @@ def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
 
 def log_compact(n_events: int, n_summaries: int, latency_ms: float) -> None:
     try:
+        mlflow_auth.refresh_token_if_needed()
         nested = mlflow.active_run() is not None
         with mlflow.start_run(nested=nested):
             mlflow.log_params({"endpoint": "compact"})

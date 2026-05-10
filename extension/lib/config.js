@@ -14,7 +14,15 @@
 // Backend URLs
 // ---------------------------------------------------------------------------
 
-// Production deployment. The Chrome Web Store build ships pointing here.
+// Production deployment. Cloud Run assigns the URL on first deploy as
+// `https://herding-cats-api-<HASH>-uc.a.run.app` — update this constant
+// in a follow-up commit after running `./scripts/deploy.sh`. Until that
+// happens this URL is a placeholder; users who haven't set a custom
+// backend URL via the options page will see "Service offline" because
+// nothing answers at this hostname.
+//
+// Last deployed-on date: not yet (placeholder pending Phase 5 of
+// docs/deploy.md → MLflow tracking server section).
 export const BACKEND_URL_PROD =
   "https://herding-cats-api-mlops-group-project.us-central1.run.app";
 

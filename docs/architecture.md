@@ -113,6 +113,22 @@ Only an LLM-provider failure (the `LLMUnavailable` exception in `app/model.py`) 
 | `/compact`  | POST   | Summarise a list of `RecentEvent`s into one summary per `(domain, classification)` group.    |
 | `/metrics`  | GET    | Prometheus metrics (request counts, latency histograms by handler).                          |
 
+## Production deployment
+
+Two Cloud Run services in `mlops-group-project / us-central1`:
+
+| Service | What | URL | Auth |
+|---|---|---|---|
+| `herding-cats-api` | FastAPI backend | assigned at first deploy (see `scripts/deploy.sh`) | `--allow-unauthenticated` (extension calls it directly) |
+| `herding-cats-mlflow` | MLflow tracking server | assigned at first deploy (see `scripts/deploy_mlflow.sh`) | `--no-allow-unauthenticated` (gcloud proxy or IAM grant) |
+
+MLflow is backed by Cloud SQL Postgres (`mlflow-db`) for metadata and
+GCS bucket `gs://herding-cats-mlflow-artifacts` for artifacts — both
+survive Cloud Run revisions. FastAPI authenticates to MLflow via
+service-to-service ID tokens fetched in [`app/mlflow_auth.py`](../app/mlflow_auth.py).
+
+Full setup walkthrough in [`docs/deploy.md`](deploy.md).
+
 ## Config knobs
 
 See [`.env.example`](../.env.example) and [`app/config.py`](../app/config.py). Notable groups:

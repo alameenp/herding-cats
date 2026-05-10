@@ -17,15 +17,19 @@ gcloud auth login
 gcloud config set project mlops-group-project
 ```
 
-### 2. Enable the APIs Cloud Run, Cloud Build, and Secret Manager need
+### 2. Enable the APIs Cloud Run, Cloud Build, Secret Manager, Cloud SQL, and GCS need
 
 ```bash
 gcloud services enable \
   run.googleapis.com \
   cloudbuild.googleapis.com \
   artifactregistry.googleapis.com \
-  secretmanager.googleapis.com
+  secretmanager.googleapis.com \
+  sqladmin.googleapis.com \
+  storage.googleapis.com
 ```
+
+`sqladmin` and `storage` are for the hosted MLflow service (Phase 2 below). Safe to enable up-front even if you defer the MLflow deploy.
 
 ### 3. Create the Gemini API key as a Secret Manager secret
 
@@ -175,11 +179,149 @@ gcloud run services update herding-cats-api \
   --update-secrets GEMINI_API_KEY=gemini-api-key:latest
 ```
 
+## MLflow tracking server
+
+A second Cloud Run service (`herding-cats-mlflow`) hosts the MLflow UI
+backed by Cloud SQL Postgres for metadata and a GCS bucket for artifacts.
+Once deployed, FastAPI logs every classification to it and the UI
+survives container redeploys.
+
+**Cost:** ~$11/month — Cloud SQL `db-f1-micro` is the dominant cost
+(~$10/mo, runs even with no traffic). GCS Standard storage at <1 GB
+adds <$1. Cloud Run cold-starts for UI traffic add <$1.
+
+### Phase 1 — One-time MLflow infrastructure setup
+
+```bash
+PROJECT_ID=mlops-group-project
+REGION=us-central1
+
+# 1. Cloud SQL instance (Postgres 15, smallest tier)
+gcloud sql instances create mlflow-db \
+  --database-version=POSTGRES_15 \
+  --tier=db-f1-micro \
+  --region=$REGION \
+  --storage-size=10GB \
+  --storage-type=SSD
+
+gcloud sql databases create mlflow --instance=mlflow-db
+
+# 2. SQL user — pick a strong password, you'll never type it again
+SQL_PASSWORD="$(openssl rand -base64 32)"
+gcloud sql users create mlflow \
+  --instance=mlflow-db \
+  --password="$SQL_PASSWORD"
+
+# 3. Store the password in Secret Manager so the deploy script can read it
+echo -n "$SQL_PASSWORD" | gcloud secrets create mlflow-sql-password \
+  --data-file=- --replication-policy=automatic
+unset SQL_PASSWORD  # don't leave it in shell history
+
+# 4. GCS bucket for MLflow artifacts
+gcloud storage buckets create gs://herding-cats-mlflow-artifacts \
+  --location=$REGION \
+  --uniform-bucket-level-access
+```
+
+### Phase 2 — Grant the Cloud Run runtime SA the right permissions
+
+The same service account FastAPI already uses also runs the MLflow
+container. Three roles needed:
+
+```bash
+PROJECT_ID=mlops-group-project
+PROJECT_NUMBER="$(gcloud projects describe $PROJECT_ID --format='value(projectNumber)')"
+SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
+
+# (a) Read the SQL password from Secret Manager
+gcloud secrets add-iam-policy-binding mlflow-sql-password \
+  --member "serviceAccount:${SA}" \
+  --role roles/secretmanager.secretAccessor
+
+# (b) Read/write artifact files in the GCS bucket
+gcloud storage buckets add-iam-policy-binding gs://herding-cats-mlflow-artifacts \
+  --member "serviceAccount:${SA}" \
+  --role roles/storage.objectAdmin
+
+# (c) Connect to Cloud SQL via the unix socket Cloud Run mounts
+gcloud projects add-iam-policy-binding $PROJECT_ID \
+  --member "serviceAccount:${SA}" \
+  --role roles/cloudsql.client
+```
+
+### Phase 3 — Deploy the MLflow tracking server
+
+```bash
+./scripts/deploy_mlflow.sh
+```
+
+The script reads the SQL password from Secret Manager, formats the
+`postgresql+psycopg2://...` connection string with the Cloud SQL unix
+socket path, and rolls out `herding-cats-mlflow` with
+`--no-allow-unauthenticated` (UI requires a Google identity).
+
+### Phase 4 — Service-to-service IAM grant (FastAPI → MLflow)
+
+After the MLflow service is deployed, give the same compute SA permission
+to *invoke* it. Without this, every `/predict` call quietly fails to log
+to MLflow with a 401 (inference still succeeds — MLflow is
+swallow-on-failure).
+
+```bash
+gcloud run services add-iam-policy-binding herding-cats-mlflow \
+  --region $REGION \
+  --member "serviceAccount:${SA}" \
+  --role roles/run.invoker
+```
+
+The actual auth handshake is in [`app/mlflow_auth.py`](../app/mlflow_auth.py)
+— it fetches an audience-bound ID token from the GCE metadata server
+and refreshes it ~10 min before its 1-hour expiry.
+
+### Phase 5 — Wire FastAPI to log to the hosted MLflow
+
+After Phase 3, copy the printed URL into [`scripts/deploy.sh`](../scripts/deploy.sh)'s
+`ENV_VARS` array:
+
+```bash
+"MLFLOW_TRACKING_URI=https://herding-cats-mlflow-<HASH>-uc.a.run.app"
+```
+
+Then redeploy FastAPI: `./scripts/deploy.sh`. Verify with the smoke test:
+
+```bash
+./scripts/smoke_test_production.sh "$API_URL" "$MLFLOW_URL"
+```
+
+### Browsing the MLflow UI
+
+Cloud Run with `--no-allow-unauthenticated` doesn't accept browser
+visits without auth. Use the gcloud proxy:
+
+```bash
+gcloud run services proxy herding-cats-mlflow \
+  --region us-central1 --port 8080
+# then open http://localhost:8080
+```
+
+To grant a teammate the same access:
+
+```bash
+gcloud run services add-iam-policy-binding herding-cats-mlflow \
+  --region us-central1 \
+  --member "user:teammate@example.com" \
+  --role roles/run.invoker
+```
+
+They run their own `gcloud run services proxy` against the same service.
+
 ## Out of scope (separate PRs)
 
-* Cloud SQL — needed for shared quota / budget across instances and for the
-  users table.
-* Auth — the deploy is intentionally `--allow-unauthenticated`; per-user
-  identity comes with the users table.
-* MLflow tracking server — the current deploy uses `file:./mlruns` (logs
-  vanish on each cold start). A shared tracking server is a separate PR.
+* Cloud SQL for FastAPI — needed for shared quota / budget across instances
+  and for the users table. Today still in-process per Cloud Run instance.
+* Auth on FastAPI — the deploy is intentionally `--allow-unauthenticated`;
+  per-user identity comes with the users table.
+* Identity-Aware Proxy (IAP) on MLflow — would let us drop the gcloud
+  proxy step in favour of a real "log in with Google" flow at a public
+  URL. Adds a load balancer ($18/mo) so deferred until we have viewers
+  who can't run gcloud.
