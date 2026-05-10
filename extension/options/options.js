@@ -8,7 +8,7 @@ import {
   NUDGE_DELIVERY_DEFAULT,
   NUDGE_DELIVERY_OPTIONS,
 } from "../lib/config.js";
-import { GOAL_PREFILL_KEY } from "../lib/nudge.js";
+import { GOAL_PREFILL_KEY, speakNudge } from "../lib/nudge.js";
 import { Storage } from "../lib/storage.js";
 
 const TABS = ["goals", "settings", "stats"];
@@ -70,6 +70,10 @@ async function renderSettings(storage) {
   for (const r of document.querySelectorAll('#nudgeDelivery input[name="delivery"]')) {
     r.checked = r.value === stored;
   }
+
+  document.getElementById("nudgeAudioEnabled").checked = Boolean(
+    s.nudgeAudioEnabled,
+  );
 
   const profile = await storage.getProfile();
   document.getElementById("profileName").value = profile.name || "";
@@ -269,6 +273,8 @@ async function main() {
         backendUrl: document.getElementById("backendUrl").value.trim(),
         userApiKey: document.getElementById("userApiKey").value.trim(),
         nudgeDelivery: delivery ? delivery.value : NUDGE_DELIVERY_DEFAULT,
+        nudgeAudioEnabled: document.getElementById("nudgeAudioEnabled")
+          .checked,
       });
       await storage.setProfile({
         name: document.getElementById("profileName").value,
@@ -307,6 +313,22 @@ async function main() {
         );
       }
     });
+
+  // Test voice — uses the *currently selected* tone radio so the user can
+  // preview voice changes before hitting Save. Always opt-in (button click);
+  // never auto-fires.
+  document.getElementById("testVoice").addEventListener("click", async () => {
+    const tone = _selectedTone();
+    const ok = await speakNudge(
+      "This is how I'll sound when I nudge you.",
+      tone,
+    );
+    status(
+      "testVoiceStatus",
+      ok ? `Spoke sample (${tone}).` : "✗ TTS not available.",
+      ok ? "good" : "bad",
+    );
+  });
 
   document.getElementById("clearEvents").addEventListener("click", async () => {
     await storage.set("events", []);

@@ -9,6 +9,7 @@ import {
   GOAL_PREFILL_KEY,
   NUDGE_LOG_KEY,
   PENDING_NUDGE_PREFIX,
+  _voiceFor,
   extractTopic,
   fireNudge,
   handleNudgeButtonClick,
@@ -17,6 +18,7 @@ import {
   parseNotificationId,
   recordNudge,
   resolveDelivery,
+  speakNudge,
 } from "../lib/nudge.js";
 import { Storage } from "../lib/storage.js";
 
@@ -277,6 +279,28 @@ describe("fireNudge", () => {
     expect(r.fired).toBe(false);
     expect(r.reason).toBe("no_delivery_succeeded");
     expect(await isThrottled(storage, "x.com", Date.now())).toBe(true);
+  });
+
+  it("does not fire when the user is idle", async () => {
+    // chrome.idle reports anything other than "active" → fireNudge
+    // exits early with reason "user_idle" before touching the
+    // notifications API, banner injection, or even the pending_nudge
+    // storage write.
+    const notifications = fakeNotifications();
+    const idle = {
+      queryState: vi.fn((_threshold, cb) => cb("idle")),
+    };
+    const r = await fireNudge(
+      storage,
+      { tabId: 9, url: "https://twitter.com/", title: "X", nudge: "drift" },
+      { sleep: NOOP_SLEEP, notifications, idle },
+    );
+    expect(r.fired).toBe(false);
+    expect(r.reason).toBe("user_idle");
+    expect(notifications.create).not.toHaveBeenCalled();
+    // No pending_nudge entry should leak — we exited before that write.
+    const pending = await storage.get(`${PENDING_NUDGE_PREFIX}9`);
+    expect(pending).toBeNull();
   });
 });
 
@@ -568,5 +592,95 @@ describe("handleNudgeButtonClick", () => {
       ),
     ).rejects.toThrow();
     expect(await storage.get(`${PENDING_NUDGE_PREFIX}15`)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// speakNudge — opt-in TTS layer on top of the visual surfaces.
+// ---------------------------------------------------------------------------
+
+function fakeTts() {
+  const calls = [];
+  return {
+    speak: vi.fn((text, opts) => {
+      calls.push({ text, opts });
+    }),
+    _calls: calls,
+  };
+}
+
+describe("_voiceFor", () => {
+  it("maps each known tone to its expected voice", () => {
+    expect(_voiceFor("gentle").voiceName).toBe("Samantha");
+    expect(_voiceFor("direct").voiceName).toBe("Alex");
+    expect(_voiceFor("dry_humor").voiceName).toBe("Daniel");
+  });
+
+  it("falls back to the gentle voice for an unknown tone", () => {
+    // Defensive: if storage somehow hands us a tone the LLM/options page
+    // didn't sanitise, we still pick a voice rather than crash.
+    expect(_voiceFor("__unknown__").voiceName).toBe("Samantha");
+    expect(_voiceFor(undefined).voiceName).toBe("Samantha");
+  });
+});
+
+describe("speakNudge", () => {
+  it("calls chrome.tts.speak with the text and tone-mapped voice opts", async () => {
+    const tts = fakeTts();
+    const ok = await speakNudge("drift detected", "direct", { tts });
+    expect(ok).toBe(true);
+    expect(tts.speak).toHaveBeenCalledTimes(1);
+    expect(tts._calls[0].text).toBe("drift detected");
+    expect(tts._calls[0].opts.voiceName).toBe("Alex");
+    expect(tts._calls[0].opts.lang).toBe("en-US");
+    expect(tts._calls[0].opts.volume).toBeCloseTo(0.8);
+  });
+
+  it("returns false (no-op) when chrome.tts is missing — graceful degrade", async () => {
+    await expect(speakNudge("x", "gentle", { tts: null })).resolves.toBe(false);
+    await expect(speakNudge("x", "gentle", { tts: {} })).resolves.toBe(false);
+  });
+
+  it("returns false for empty text without calling speak", async () => {
+    const tts = fakeTts();
+    expect(await speakNudge("", "gentle", { tts })).toBe(false);
+    expect(await speakNudge(null, "gentle", { tts })).toBe(false);
+    expect(tts.speak).not.toHaveBeenCalled();
+  });
+});
+
+describe("fireNudge → speakNudge wiring", () => {
+  let storage;
+  beforeEach(() => {
+    storage = new Storage(fakeChromeStorage());
+  });
+
+  it("does NOT speak when nudgeAudioEnabled is false (default)", async () => {
+    const tts = fakeTts();
+    const notifications = fakeNotifications();
+    const r = await fireNudge(
+      storage,
+      { tabId: 20, url: "https://twitter.com/", title: "X", nudge: "n" },
+      { sleep: NOOP_SLEEP, notifications, tts },
+    );
+    expect(r.fired).toBe(true);
+    expect(tts.speak).not.toHaveBeenCalled();
+  });
+
+  it("speaks the nudge in the user's tone when nudgeAudioEnabled is true", async () => {
+    await storage.setNudgeAudioEnabled(true);
+    await storage.setProfile({ name: "Alex", tone: "dry_humor" });
+
+    const tts = fakeTts();
+    const notifications = fakeNotifications();
+    await fireNudge(
+      storage,
+      { tabId: 21, url: "https://twitter.com/", title: "X", nudge: "drift" },
+      { sleep: NOOP_SLEEP, notifications, tts },
+    );
+    expect(tts.speak).toHaveBeenCalledTimes(1);
+    expect(tts._calls[0].text).toBe("drift");
+    // dry_humor → Daniel per _voiceFor mapping.
+    expect(tts._calls[0].opts.voiceName).toBe("Daniel");
   });
 });
