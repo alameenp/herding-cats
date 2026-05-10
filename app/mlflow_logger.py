@@ -13,8 +13,10 @@ log = logging.getLogger(__name__)
 def configure() -> None:
     # MLflow's HTTP client honours these env vars for per-request timeouts.
     # Without them an unreachable tracking server can hang the whole request.
+    # MLFLOW_HTTP_REQUEST_TIMEOUT must parse as int (mlflow 2.22+ stopped
+    # accepting floats), so cast HTTP_DEFAULT_TIMEOUT_S=5.0 down to "5".
     os.environ.setdefault(
-        "MLFLOW_HTTP_REQUEST_TIMEOUT", str(settings.HTTP_DEFAULT_TIMEOUT_S)
+        "MLFLOW_HTTP_REQUEST_TIMEOUT", str(int(settings.HTTP_DEFAULT_TIMEOUT_S))
     )
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "1")
     mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
