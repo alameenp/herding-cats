@@ -14,17 +14,15 @@
 // Backend URLs
 // ---------------------------------------------------------------------------
 
-// Production deployment. Cloud Run assigns the URL on first deploy as
-// `https://herding-cats-api-<HASH>-uc.a.run.app` — update this constant
-// in a follow-up commit after running `./scripts/deploy.sh`. Until that
-// happens this URL is a placeholder; users who haven't set a custom
-// backend URL via the options page will see "Service offline" because
-// nothing answers at this hostname.
+// Production deployment. Cloud Run assigns the URL on first deploy and
+// it stays stable for the lifetime of the service. Update this constant
+// (and bump the date below) any time the service is renamed or migrated
+// to a new region/project.
 //
-// Last deployed-on date: not yet (placeholder pending Phase 5 of
-// docs/deploy.md → MLflow tracking server section).
+// Last verified: 2026-05-09 — smoke_test.sh against this URL hit /health,
+// /predict, /metrics all 200.
 export const BACKEND_URL_PROD =
-  "https://herding-cats-api-mlops-group-project.us-central1.run.app";
+  "https://herding-cats-api-llm7s7oyra-uc.a.run.app";
 
 // Local FastAPI when running the backend on your laptop.
 export const BACKEND_URL_LOCAL = "http://localhost:8000";
