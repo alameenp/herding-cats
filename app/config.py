@@ -31,10 +31,6 @@ class Settings(BaseSettings):
     # Experiment name used by app.mlflow_logger for inference logs. The eval
     # harness uses its own experiment (focuslens_eval) so they stay separate.
     MLFLOW_EXPERIMENT_NAME: str = "focuslens_classify"
-    # MLflow's `params` interface caps individual values at 500 chars; long
-    # URLs would otherwise abort the whole log call. We truncate to a safe
-    # margin and store the full SHA-256 in a tag for joining back later.
-    MLFLOW_URL_PARAM_MAX_CHARS: int = 400
     MODEL_NAME: str = "llama3.2:3b"
     # v3 = v2 + nudge generation in the same LLM call. v2 stays in the
     # repo as a fallback (no nudge support, smaller prompt).

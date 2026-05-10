@@ -101,6 +101,10 @@ Only an LLM-provider failure (the `LLMUnavailable` exception in `app/model.py`) 
 
 `/healthz` is a liveness probe with zero dependencies — it always returns 200.
 
+## Privacy guarantees
+
+MLflow logs only anonymous metrics — classification distribution, latency, confidence, prompt version, and the count of goals supplied. URL and page title are never persisted to MLflow or any other server-side store (no DB, no logs, no hashed proxy). They are sent to the LLM provider over HTTPS for the duration of one classification call and discarded as soon as the response is returned. The eval-harness scripts under [`scripts/`](../scripts/) are the only exception: they run against a labelled dataset of URLs we own (not user data) and log full inputs to a separate `focuslens_eval` experiment for prompt comparison.
+
 ## Endpoints
 
 | Path        | Method | Description                                                                                  |
