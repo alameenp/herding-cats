@@ -165,10 +165,15 @@ extension/
                          palette (amber on dark navy, color-blind safe)
                          defined in extension/styles/brand.css. Reactive
                          to storage changes.
-  options/               Goals (structured list with date ranges +
-                         completion checkboxes), backend URL + BYO key,
-                         recent activity list. Tab routing via ?tab=...
-                         so the popup links can deep-link to a section.
+  options/               Three-column dashboard: settings (left),
+                         goals (center), stats + summary (right). Pie
+                         chart of today's category split + stacked-bar
+                         chart of the last N days, period selector
+                         switches between Today / 5d / 2w. Stacks to a
+                         single column under 1024 px.
+  vendor/                Bundled third-party JS (Chart.js). MV3 CSP
+                         blocks CDN <script src> at runtime, so anything
+                         we'd otherwise CDN-load lives here.
   tests/                 Vitest unit tests against pure logic (URL filter,
                          throttle, request builder, storage round-trips).
 ```
@@ -233,6 +238,46 @@ short-circuit before the strict-mode branch via the static essential
 filter in `extension/lib/essential-domains.js` AND the LLM's
 `is_essential` flag — both must agree the page is non-essential before
 strict mode redirects.
+
+### Dashboard + on-demand summary
+
+The options page is laid out as a three-column dashboard rather than a
+tabbed form so the user can take in their state at a glance. Layout:
+
+* **Left** — settings (profile + tone, backend URL/key, toggles for
+  strict mode, audio nudges, nudge delivery, and the auto-summary time
+  picker). Single Save button at the bottom.
+* **Center** — goals (add form, active list, extract-from-notes).
+* **Right** — stats: doughnut chart of today's category split (productive
+  / neutral / off-track / essential), period selector + stacked-bar
+  chart for the last N days (1 / 5 / 14), today's summary panel, and
+  a collapsible recent-activity list at the bottom.
+
+Time data lives in `chrome.storage.local["time_log_<YYYY-MM-DD>"]` —
+written by `focus-tracker.endSession()` whenever any session ends, with
+the bucket selected by `categoryForClassification()`. `focus_log_<date>`
+still tracks per-goal PRODUCTIVE minutes (drives the celebration / break
+notifications); `time_log_<date>` is the per-category total that the
+charts read via `lib/stats.js`.
+
+The summary panel exposes a **Summarize my day** button. Manual
+invocations are capped at `SUMMARY_QUOTA_PER_DAY` (= 2) per local day
+via `summary_quota_<date>` records (`{used, manual, auto}`); the auto
+fallback alarm has its own slot tracked in the same record. Defaults:
+
+* If the user clicks the button before the auto time → alarm sees
+  `last_summary.date === today` on fire and skips.
+* If the alarm fires twice in a day for any reason → the second call
+  sees `quota.auto > 0` and skips (defense-in-depth against duplicate
+  alarms during worker eviction + restart).
+* If the manual call fails (network / 5xx / 429) → quota is **not**
+  bumped — the user shouldn't lose a slot to a server error.
+
+The auto-summary fire time is user-configurable via
+`settings.autoSummaryTime` (HH:MM, default `AUTO_SUMMARY_DEFAULT_TIME`
+= 20:00). Saving the setting sends `{type: "reschedule_daily_summary"}`
+to the service worker so the existing `chrome.alarms` entry is
+overwritten with the new `nextSummaryTime()`.
 
 ### Extract-from-notes (multi-person)
 

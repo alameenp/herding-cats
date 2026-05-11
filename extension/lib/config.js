@@ -153,6 +153,21 @@ export const URL_CANONICAL_TRACKING_PARAMS = [
 ];
 
 // ---------------------------------------------------------------------------
+// Daily summary
+// ---------------------------------------------------------------------------
+
+// Free-tier cap on how many times /summary may be called per local day,
+// counting manual button clicks only (auto-fire has its own slot). Bump
+// for paid tiers in a follow-up. Sized at 2 so a user who hits "summarize"
+// at 4 PM still has a slot left for an end-of-day re-run.
+export const SUMMARY_QUOTA_PER_DAY = 2;
+
+// HH:MM (local) the auto-summary alarm fires at when the user hasn't
+// manually summarized yet today. User-overridable via settings.
+// 20:00 = 8 PM, the original "end of workday" default.
+export const AUTO_SUMMARY_DEFAULT_TIME = "20:00";
+
+// ---------------------------------------------------------------------------
 // Storage caps
 // ---------------------------------------------------------------------------
 

@@ -5,23 +5,131 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Herding Cats Settings</title>
     <link rel="stylesheet" href="options.css" />
+    <!-- Vendored Chart.js — see extension/vendor/README.md for the source
+         and version. CSP `script-src 'self'` blocks CDN loads in MV3. -->
+    <script src="../vendor/chart.umd.min.js"></script>
   </head>
   <body>
-    <main>
+    <header class="dashboard-header">
       <h1>Herding Cats</h1>
+      <span class="version muted small" id="versionTag"></span>
+    </header>
 
-      <nav class="tabs">
-        <button class="tab" data-tab="goals">Goals</button>
-        <button class="tab" data-tab="settings">Settings</button>
-        <button class="tab" data-tab="stats">Stats</button>
-      </nav>
+    <main class="dashboard">
+      <!-- ============================================================ -->
+      <!-- LEFT — settings sidebar                                       -->
+      <!-- ============================================================ -->
+      <aside class="sidebar-left" aria-label="Settings">
+        <section class="settings-block">
+          <h2>Profile</h2>
+          <label for="profileName">Your name</label>
+          <input
+            id="profileName"
+            type="text"
+            maxlength="40"
+            placeholder="Alex"
+          />
 
-      <section id="tab-goals" class="panel" hidden>
-        <h2>Your goals</h2>
+          <label for="userAliases">Aliases</label>
+          <p class="muted small">
+            Comma-separated. Helps the extract-from-notes feature pick out
+            tasks addressed to you.
+          </p>
+          <input
+            id="userAliases"
+            type="text"
+            maxlength="200"
+            placeholder="AP, ameen, ameen@example.com"
+          />
+
+          <label>Tone</label>
+          <fieldset class="tone-group" id="profileTone">
+            <label class="tone-option">
+              <input type="radio" name="tone" value="gentle" />
+              <span>Gentle</span>
+            </label>
+            <label class="tone-option">
+              <input type="radio" name="tone" value="direct" />
+              <span>Direct</span>
+            </label>
+            <label class="tone-option">
+              <input type="radio" name="tone" value="dry_humor" />
+              <span>Dry humor</span>
+            </label>
+          </fieldset>
+        </section>
+
+        <section class="settings-block">
+          <h2>Backend</h2>
+          <label for="backendUrl">URL</label>
+          <input id="backendUrl" type="url" />
+          <label for="userApiKey">Your API key</label>
+          <input id="userApiKey" type="password" placeholder="sk-..." />
+          <div class="row">
+            <button id="testConnection">Test</button>
+            <span class="status" id="connStatus"></span>
+          </div>
+        </section>
+
+        <section class="settings-block">
+          <h2>Toggles</h2>
+
+          <label class="tone-option" for="strictModeEnabled">
+            <input type="checkbox" id="strictModeEnabled" />
+            <span>Strict mode</span>
+          </label>
+          <p class="muted small strict-warning">
+            Off-track pages get redirected to a "stay on task" page. 5 min
+            escape per site, with more frequent nudges in that window.
+          </p>
+
+          <label class="tone-option" for="nudgeAudioEnabled">
+            <input type="checkbox" id="nudgeAudioEnabled" />
+            <span>Spoken nudges</span>
+          </label>
+
+          <label>Nudge delivery</label>
+          <fieldset class="tone-group" id="nudgeDelivery">
+            <label class="tone-option">
+              <input type="radio" name="delivery" value="both" />
+              <span>Both</span>
+            </label>
+            <label class="tone-option">
+              <input type="radio" name="delivery" value="in_page" />
+              <span>In-page only</span>
+            </label>
+            <label class="tone-option">
+              <input type="radio" name="delivery" value="os" />
+              <span>OS only</span>
+            </label>
+          </fieldset>
+
+          <label for="autoSummaryTime">Auto-summary time</label>
+          <p class="muted small">
+            If you don't summarize manually, we'll auto-run at this time.
+          </p>
+          <input id="autoSummaryTime" type="time" />
+
+          <div class="row">
+            <button id="testVoice">Test voice</button>
+            <span class="status" id="testVoiceStatus"></span>
+          </div>
+        </section>
+
+        <div class="row save-row">
+          <button class="primary" id="saveSettings">Save settings</button>
+          <span class="status" id="saveStatus"></span>
+        </div>
+      </aside>
+
+      <!-- ============================================================ -->
+      <!-- MAIN — goals                                                  -->
+      <!-- ============================================================ -->
+      <section class="main-content" aria-label="Goals">
+        <h2>Goals</h2>
         <p class="muted small">
-          Date range is optional. Leave blank for "active until you mark
-          it done." Only active (not completed, in date range) goals are
-          sent to the classifier.
+          Date range is optional. Only active (not completed, in date
+          range) goals are sent to the classifier.
         </p>
 
         <div class="goal-add">
@@ -69,8 +177,8 @@
         </div>
         <div id="extract-suggestions" class="suggestions" hidden>
           <p class="muted small">
-            Tick the items you want to add, edit if needed, then click Add.
-            Items addressed to you are pre-checked.
+            Tick the items you want to add, edit if needed, then click
+            Add. Items addressed to you are pre-checked.
           </p>
           <details id="extract-yours-details" class="extract-group" open>
             <summary>
@@ -90,143 +198,67 @@
         </div>
       </section>
 
-      <section id="tab-settings" class="panel" hidden>
-        <h2>You</h2>
-        <label for="profileName">Your name</label>
-        <p class="muted small">
-          Used to address nudges. Leave blank for "you".
-        </p>
-        <input id="profileName" type="text" maxlength="40" placeholder="Alex" />
+      <!-- ============================================================ -->
+      <!-- RIGHT — stats                                                 -->
+      <!-- ============================================================ -->
+      <aside class="sidebar-right" aria-label="Stats">
+        <section class="stats-block">
+          <h2>Today</h2>
+          <div class="chart-wrap">
+            <canvas id="todayPie" aria-label="Today's category split"></canvas>
+            <p class="muted small chart-empty" id="todayPieEmpty" hidden>
+              No browsing tracked yet today.
+            </p>
+          </div>
+          <p class="chart-legend small muted" id="todayPieTotal"></p>
+        </section>
 
-        <label for="userAliases">Aliases (optional)</label>
-        <p class="muted small">
-          Comma-separated nicknames / initials / work email. Helps the
-          "Extract from notes" feature pick out tasks addressed to you
-          in multi-person meeting transcripts.
-        </p>
-        <input
-          id="userAliases"
-          type="text"
-          maxlength="200"
-          placeholder="AP, ameen, ameen@example.com"
-        />
+        <section class="stats-block">
+          <h2>Time per category</h2>
+          <div class="period-selector" role="tablist" aria-label="Period">
+            <button
+              class="period-btn"
+              data-period="1"
+              role="tab"
+              aria-selected="false"
+            >
+              Today
+            </button>
+            <button
+              class="period-btn"
+              data-period="5"
+              role="tab"
+              aria-selected="true"
+            >
+              5 days
+            </button>
+            <button
+              class="period-btn"
+              data-period="14"
+              role="tab"
+              aria-selected="false"
+            >
+              2 weeks
+            </button>
+          </div>
+          <div class="chart-wrap chart-wrap-bar">
+            <canvas id="periodBar" aria-label="Stacked time per day"></canvas>
+            <p class="muted small chart-empty" id="periodBarEmpty" hidden>
+              No data for this period yet.
+            </p>
+          </div>
+        </section>
 
-        <label>Tone preference</label>
-        <p class="muted small">How nudges sound when they fire.</p>
-        <fieldset class="tone-group" id="profileTone">
-          <label class="tone-option">
-            <input type="radio" name="tone" value="gentle" />
-            <span>Gentle</span>
-            <span class="muted small">"Hey Alex, save this for later?"</span>
-          </label>
-          <label class="tone-option">
-            <input type="radio" name="tone" value="direct" />
-            <span>Direct</span>
-            <span class="muted small">"Alex, get back to the midterm."</span>
-          </label>
-          <label class="tone-option">
-            <input type="radio" name="tone" value="dry_humor" />
-            <span>Dry humor</span>
-            <span class="muted small">
-              "Ah yes, Alex — opening this while the midterm awaits."
-            </span>
-          </label>
-        </fieldset>
-
-        <h2>Nudges</h2>
-        <p class="muted small">
-          How off-task warnings reach you. macOS notifications can be
-          easy to miss — the in-page banner is the loud, hard-to-miss
-          option.
-        </p>
-        <fieldset class="tone-group" id="nudgeDelivery">
-          <label class="tone-option">
-            <input type="radio" name="delivery" value="both" />
-            <span>Both</span>
-            <span class="muted small">
-              Banner on the page AND a macOS notification. Recommended.
-            </span>
-          </label>
-          <label class="tone-option">
-            <input type="radio" name="delivery" value="in_page" />
-            <span>In-page banner only</span>
-            <span class="muted small">
-              Big banner inside the page. No OS notification.
-            </span>
-          </label>
-          <label class="tone-option">
-            <input type="radio" name="delivery" value="os" />
-            <span>macOS notification only</span>
-            <span class="muted small">
-              Subtle. Easy to miss if Notification Center is off.
-            </span>
-          </label>
-        </fieldset>
-
-        <label class="tone-option" for="nudgeAudioEnabled">
-          <input type="checkbox" id="nudgeAudioEnabled" />
-          <span>Spoken nudges (uses your system voice)</span>
-          <span class="muted small">
-            Off by default. Useful when wearing headphones. The nudge
-            text is read aloud in the voice that matches your tone.
-          </span>
-        </label>
-        <div class="row">
-          <button id="testVoice">Test voice</button>
-          <span class="status" id="testVoiceStatus"></span>
-        </div>
-
-        <h2>Strict mode</h2>
-        <label class="tone-option" for="strictModeEnabled">
-          <input type="checkbox" id="strictModeEnabled" />
-          <span>Enable strict mode</span>
-          <span class="muted small">
-            When you visit pages we mark off-track, we'll redirect you
-            to a "stay on task" page. You can override for 5 minutes
-            per site, but expect more frequent nudges during that
-            window. Essential pages (banking, healthcare, government)
-            are always allowed.
-          </span>
-        </label>
-        <p class="muted small strict-warning">
-          Strict mode is aggressive. Try it for a focused work block,
-          then turn it off when you're done.
-        </p>
-
-        <h2>Backend</h2>
-        <label for="backendUrl">URL</label>
-        <!--
-          Placeholder is set from JS to the production default in
-          extension/lib/config.js (DEFAULT_BACKEND_URL) so this HTML stays
-          out of the URL-source-of-truth conversation.
-        -->
-        <input id="backendUrl" type="url" />
-
-        <label for="userApiKey">Your API key (optional)</label>
-        <p class="muted small">
-          Bypasses the daily quota. Pass any non-empty value for now; the
-          backend doesn't validate it yet.
-        </p>
-        <input id="userApiKey" type="password" placeholder="sk-..." />
-
-        <div class="row">
-          <button class="primary" id="saveSettings">Save</button>
-          <button id="testConnection">Test connection</button>
-          <span class="status" id="connStatus"></span>
-        </div>
-      </section>
-
-      <section id="tab-stats" class="panel" hidden>
-        <section id="daily-summary" class="daily-summary">
+        <section class="stats-block daily-summary">
           <h2>Today's summary</h2>
           <p class="muted small" id="daily-summary-empty">
-            Your daily summary will appear after 8 PM.
+            No summary yet today.
           </p>
           <div id="daily-summary-content" hidden>
             <div id="daily-summary-text" class="summary-text"></div>
-            <h3>Wins</h3>
+            <h3 class="summary-subhead">Wins</h3>
             <ul id="daily-summary-wins" class="summary-bullets"></ul>
-            <h3>Gaps</h3>
+            <h3 class="summary-subhead">Gaps</h3>
             <ul id="daily-summary-gaps" class="summary-bullets"></ul>
             <div
               id="daily-summary-tomorrow"
@@ -234,15 +266,24 @@
               hidden
             ></div>
           </div>
+          <div class="row summary-action">
+            <button class="primary" id="summarizeBtn">Summarize my day</button>
+            <span class="status" id="summarizeStatus"></span>
+          </div>
+          <p class="muted small" id="summarizeQuota"></p>
         </section>
 
-        <h2>Recent activity</h2>
-        <p class="muted">
-          Last 200 classifications, kept locally. Clear them any time.
-        </p>
-        <ul id="events" class="events"></ul>
-        <button id="clearEvents">Clear history</button>
-      </section>
+        <section class="stats-block">
+          <details>
+            <summary><h2 class="inline-h2">Recent activity</h2></summary>
+            <p class="muted small">
+              Last 200 classifications, kept locally.
+            </p>
+            <ul id="events" class="events"></ul>
+            <button id="clearEvents">Clear history</button>
+          </details>
+        </section>
+      </aside>
     </main>
 
     <script type="module" src="options.js"></script>

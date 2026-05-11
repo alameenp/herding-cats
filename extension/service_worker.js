@@ -9,6 +9,7 @@ import {
 } from "./lib/api.js";
 import { getCached, setCached } from "./lib/classification-cache.js";
 import {
+  AUTO_SUMMARY_DEFAULT_TIME,
   BADGE_COLOR_NEEDS_GOAL,
   BADGE_TEXT_NEEDS_GOAL,
   HOST_DENYLIST,
@@ -262,10 +263,22 @@ export async function endSessionAndCheckThresholds(storage, deps = {}) {
 
 // Returns the timestamp of the next 8:00 PM local time. If we're already
 // past 8 PM today, returns 8 PM tomorrow. Pure helper so tests can drive
-// it with an injected `now`.
+// it with an injected `now`. Kept for back-compat with the existing
+// daily-summary tests; production code goes through nextSummaryTime so
+// the user-configured time is honored.
 export function nextEightPm(now = new Date()) {
+  return nextSummaryTime(now, "20:00");
+}
+
+// Generic version of nextEightPm — `hhmm` is "HH:MM" 24-hr local. Falls
+// back to the spec default if the input is malformed so a typo'd
+// settings value can never break the alarm.
+export function nextSummaryTime(now = new Date(), hhmm = AUTO_SUMMARY_DEFAULT_TIME) {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm || "");
+  const hour = m ? Number(m[1]) : 20;
+  const minute = m ? Number(m[2]) : 0;
   const target = new Date(now);
-  target.setHours(20, 0, 0, 0);
+  target.setHours(hour, minute, 0, 0);
   if (target <= now) target.setDate(target.getDate() + 1);
   return target.getTime();
 }
@@ -275,9 +288,29 @@ export function nextEightPm(now = new Date()) {
 // last_summary, fires a notification linking to the options Stats tab.
 // Empty events skip the backend call entirely (mirrors summarizer's
 // quiet-day path) so we don't burn an LLM-quota slot on truly idle days.
+//
+// `deps.source` is "manual" or "auto" — drives which quota counter
+// gets bumped on success. Defaults to "auto" since the alarm is the
+// historical caller; the manual button in options.js passes "manual".
 export async function runDailySummary(deps = {}) {
   const storage = deps.storage || new Storage();
+  const source = deps.source || "auto";
   const today = todayKey((deps.now || Date.now)());
+
+  // Auto-fire defenses: if the user already triggered a manual run today
+  // (or a previous auto already ran), skip. Manual calls bypass — the
+  // user explicitly asked for it and the per-day cap is enforced by
+  // canManuallySummarize at the call site.
+  if (source === "auto") {
+    const lastSummary = await storage.get(LAST_SUMMARY_KEY);
+    if (lastSummary && lastSummary.date === today) {
+      return { skipped: true, reason: "already_summarized_today" };
+    }
+    const quota = await storage.getSummaryQuota(deps);
+    if (quota.auto > 0) {
+      return { skipped: true, reason: "auto_already_fired_today" };
+    }
+  }
 
   const events = await storage.getEvents();
   const todays = (events || []).filter((e) => {
@@ -310,6 +343,9 @@ export async function runDailySummary(deps = {}) {
   }
 
   await storage.set(LAST_SUMMARY_KEY, { date: today, ...resp });
+  // Bump quota only on success — failures shouldn't burn the user's
+  // remaining manual slots or the single auto slot.
+  await storage.incrementSummaryQuota(source, deps);
 
   // Fire notification — clicking opens the options page at the Stats tab,
   // which knows how to render last_summary (see options/options.js).
@@ -339,11 +375,21 @@ export async function runDailySummary(deps = {}) {
   return { skipped: false, summary: resp };
 }
 
-// Schedule the next 8 PM alarm. Idempotent — chrome.alarms.create with the
-// same name overwrites the existing one.
-function scheduleDailySummaryAlarm() {
+// Schedule the next auto-summary alarm. Honors the user's configured
+// time (settings.autoSummaryTime) and falls back to the spec default.
+// Idempotent — chrome.alarms.create with the same name overwrites the
+// existing one, so calling this from onSave / onAlarm-fire is safe.
+async function scheduleDailySummaryAlarm() {
   if (typeof chrome === "undefined" || !chrome.alarms) return;
-  chrome.alarms.create(DAILY_SUMMARY_ALARM, { when: nextEightPm() });
+  let when = nextSummaryTime();
+  try {
+    const storage = new Storage();
+    const hhmm = await storage.getAutoSummaryTime();
+    when = nextSummaryTime(new Date(), hhmm);
+  } catch {
+    /* If storage isn't ready (very early on install), the default is fine. */
+  }
+  chrome.alarms.create(DAILY_SUMMARY_ALARM, { when });
 }
 
 // Top-level guard so the test harness can import this module without
@@ -421,17 +467,28 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
   // In-page banner action button. The injected nudge banner sends a
   // chrome.runtime.sendMessage when its buttons are clicked. The
   // service worker translates that into the same Add-to-goals path the
-  // OS notification uses (write goal_prefill, open options).
+  // OS notification uses (write goal_prefill, open options). The same
+  // listener also handles the options-page "settings saved" nudge so we
+  // can reschedule the auto-summary alarm against the new time.
   if (chrome.runtime && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-      if (!msg || msg.type !== "nudge_banner_action") return undefined;
-      handleBannerAction(new Storage(), msg, sender)
-        .then((r) => sendResponse(r))
-        .catch((err) => {
-          console.warn("[herding-cats] banner action failed", err);
-          sendResponse({ ok: false, error: String(err) });
-        });
-      return true; // keep the message channel open for async sendResponse
+      if (!msg || typeof msg.type !== "string") return undefined;
+      if (msg.type === "reschedule_daily_summary") {
+        scheduleDailySummaryAlarm()
+          .then(() => sendResponse({ ok: true }))
+          .catch((err) => sendResponse({ ok: false, error: String(err) }));
+        return true;
+      }
+      if (msg.type === "nudge_banner_action") {
+        handleBannerAction(new Storage(), msg, sender)
+          .then((r) => sendResponse(r))
+          .catch((err) => {
+            console.warn("[herding-cats] banner action failed", err);
+            sendResponse({ ok: false, error: String(err) });
+          });
+        return true; // keep the message channel open for async sendResponse
+      }
+      return undefined;
     });
   }
 
@@ -447,9 +504,11 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
     chrome.alarms.onAlarm.addListener(async (alarm) => {
       if (alarm.name !== DAILY_SUMMARY_ALARM) return;
       try {
-        await runDailySummary();
+        // Auto path — runDailySummary itself short-circuits if the
+        // user already manually summarized today.
+        await runDailySummary({ source: "auto" });
       } finally {
-        scheduleDailySummaryAlarm();
+        await scheduleDailySummaryAlarm();
       }
     });
   }

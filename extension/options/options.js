@@ -4,33 +4,51 @@ import {
   ServiceDegradedError,
 } from "../lib/api.js";
 import {
+  AUTO_SUMMARY_DEFAULT_TIME,
   DEFAULT_BACKEND_URL,
   NUDGE_DELIVERY_DEFAULT,
   NUDGE_DELIVERY_OPTIONS,
+  SUMMARY_QUOTA_PER_DAY,
 } from "../lib/config.js";
 import { GOAL_PREFILL_KEY, speakNudge } from "../lib/nudge.js";
+import {
+  getLastNDaysCategoryMinutes,
+  getTodayCategoryMinutes,
+  totalMinutes,
+} from "../lib/stats.js";
 import { Storage, newGoal } from "../lib/storage.js";
 
-// In-memory UI state — not persisted across page reloads on purpose.
-// Most users won't toggle this often; keeping it ephemeral avoids
-// adding another storage key.
-const ui = { showCompleted: false };
+// Module-level chart references so re-renders update in place rather
+// than allocating a new Chart on every refresh (Chart.js leaks the
+// previous instance otherwise).
+const charts = { today: null, period: null };
 
-const TABS = ["goals", "settings", "stats"];
+// In-memory UI state. Both are ephemeral on purpose — the show-completed
+// toggle is a per-session preference, and the bar period defaults to
+// the spec's "5 days" on every reload so the user lands on a sensible
+// view even if they last picked "today" weeks ago.
+const ui = { showCompleted: false, periodDays: 5 };
 
-function selectTab(tab) {
-  if (!TABS.includes(tab)) tab = "goals";
-  for (const t of TABS) {
-    document.getElementById(`tab-${t}`).hidden = t !== tab;
-    const btn = document.querySelector(`.tab[data-tab="${t}"]`);
-    if (btn) btn.setAttribute("aria-selected", String(t === tab));
-  }
-}
+// Brand-aligned palette for the four categories. Kept in this file
+// rather than brand.css because Chart.js needs JS strings, not CSS
+// variables. If the brand palette changes, update both.
+const CATEGORY_COLORS = {
+  productive: "#7A9B7A",   // sage — "good"
+  neutral: "#A8B5D1",      // brand-text-muted — neutral grey-blue
+  unproductive: "#C68B4F", // clay — warm warning, not red
+  essential: "#5B7FB8",    // muted blue — "necessary"
+};
+const CATEGORY_LABELS = {
+  productive: "Productive",
+  neutral: "Neutral",
+  unproductive: "Off-track",
+  essential: "Essential",
+};
+const CATEGORIES = ["productive", "neutral", "unproductive", "essential"];
 
-function initialTab() {
-  const params = new URLSearchParams(location.search);
-  return params.get("tab") || "goals";
-}
+// ---------------------------------------------------------------------------
+// Goals (main column)
+// ---------------------------------------------------------------------------
 
 async function renderGoals(storage) {
   const goals = await storage.getGoals();
@@ -40,13 +58,10 @@ async function renderGoals(storage) {
 
   const visible = ui.showCompleted ? goals : goals.filter((g) => !g.completedAt);
   if (visible.length === 0) {
-    // Show the empty state only when there's nothing on screen — the
-    // "show completed" toggle being off while completed goals exist
-    // shouldn't read as "you have no goals."
-    empty.hidden = goals.length > 0;
     if (goals.length > 0) {
       empty.hidden = false;
-      empty.textContent = "No active goals — toggle 'Show completed' to see the others.";
+      empty.textContent =
+        "No active goals — toggle 'Show completed' to see the others.";
     } else {
       empty.hidden = false;
       empty.textContent = "Add your first goal above to start being classified.";
@@ -62,8 +77,6 @@ async function renderGoals(storage) {
   await consumeGoalPrefill(storage);
 }
 
-// Build one <li> for a goal. Inline-editable text + date pickers;
-// completion checkbox on the left; delete on the right.
 function _renderGoalRow(storage, goal) {
   const li = document.createElement("li");
   li.className = "goal-item" + (goal.completedAt ? " goal-completed" : "");
@@ -80,8 +93,6 @@ function _renderGoalRow(storage, goal) {
     await renderGoals(storage);
   });
 
-  // Click-to-edit text. Swap the span for an <input> on click; persist
-  // on blur or Enter; revert on Escape.
   const text = document.createElement("span");
   text.className = "goal-text";
   text.textContent = goal.text;
@@ -133,10 +144,6 @@ function _renderGoalRow(storage, goal) {
     await renderGoals(storage);
   });
 
-  // Optional working URL — strict mode shows this as "go here instead"
-  // when it redirects. Lives on its own line under the main row to
-  // keep the primary fields scannable; spans the full grid via
-  // grid-column: 1 / -1 in the CSS.
   const working = document.createElement("input");
   working.type = "url";
   working.className = "goal-working-url";
@@ -164,7 +171,6 @@ function _startTextEdit(storage, li, goal, span) {
   const finish = async () => {
     const v = input.value.trim();
     if (cancelled || v === goal.text || v.length === 0) {
-      // Restore without persisting — empty / unchanged / Escape paths.
       await renderGoals(storage);
       return;
     }
@@ -187,8 +193,6 @@ function _validDateRange(start, end) {
 }
 
 function _flashRowError(li, message) {
-  // Inline, momentary — no full status pipeline, just a one-shot
-  // visual signal at the row.
   let err = li.querySelector(".goal-row-error");
   if (!err) {
     err = document.createElement("div");
@@ -199,9 +203,6 @@ function _flashRowError(li, message) {
   setTimeout(() => err.remove(), 3000);
 }
 
-// If a notification's "Add to goals" button wrote a prefill, drop the
-// suggested text into the new-goal form (instead of the old textarea
-// behaviour). User still has to click Add — keeps it explicit.
 async function consumeGoalPrefill(storage) {
   const prefill = await storage.get(GOAL_PREFILL_KEY);
   if (!prefill || typeof prefill !== "string" || prefill.trim().length === 0) {
@@ -217,9 +218,12 @@ async function consumeGoalPrefill(storage) {
     `Suggestion ready: "${prefill.trim()}". Hit Add to keep it.`,
     "good",
   );
-  selectTab("goals");
   if (input) input.focus();
 }
+
+// ---------------------------------------------------------------------------
+// Settings (left column)
+// ---------------------------------------------------------------------------
 
 async function renderSettings(storage) {
   const s = await storage.getSettings();
@@ -227,8 +231,6 @@ async function renderSettings(storage) {
   document.getElementById("backendUrl").placeholder = DEFAULT_BACKEND_URL;
   document.getElementById("userApiKey").value = s.userApiKey || "";
 
-  // Tick the saved delivery option, defaulting to NUDGE_DELIVERY_DEFAULT
-  // when nothing is stored or the stored value is unknown.
   const stored = NUDGE_DELIVERY_OPTIONS.includes(s.nudgeDelivery)
     ? s.nudgeDelivery
     : NUDGE_DELIVERY_DEFAULT;
@@ -236,24 +238,17 @@ async function renderSettings(storage) {
     r.checked = r.value === stored;
   }
 
-  document.getElementById("nudgeAudioEnabled").checked = Boolean(
-    s.nudgeAudioEnabled,
-  );
-
-  // Aliases are stored as a string[] but rendered as a comma-separated
-  // input so the user doesn't have to think about array syntax.
+  document.getElementById("nudgeAudioEnabled").checked = Boolean(s.nudgeAudioEnabled);
   document.getElementById("userAliases").value = (s.userAliases || []).join(", ");
-
   document.getElementById("strictModeEnabled").checked = Boolean(s.strictModeEnabled);
+  document.getElementById("autoSummaryTime").value =
+    (s.autoSummaryTime && /^\d{2}:\d{2}$/.test(s.autoSummaryTime))
+      ? s.autoSummaryTime
+      : AUTO_SUMMARY_DEFAULT_TIME;
 
   const profile = await storage.getProfile();
   document.getElementById("profileName").value = profile.name || "";
-  // Tick the matching tone radio. Falls through to the first input if the
-  // stored value is unknown (shouldn't happen — storage.setProfile
-  // normalises — but defensive).
-  const toneInputs = document.querySelectorAll(
-    '#profileTone input[name="tone"]',
-  );
+  const toneInputs = document.querySelectorAll('#profileTone input[name="tone"]');
   let matched = false;
   for (const r of toneInputs) {
     r.checked = r.value === profile.tone;
@@ -263,28 +258,177 @@ async function renderSettings(storage) {
 }
 
 function _selectedTone() {
-  const checked = document.querySelector(
-    '#profileTone input[name="tone"]:checked',
-  );
+  const checked = document.querySelector('#profileTone input[name="tone"]:checked');
   return checked ? checked.value : "gentle";
 }
 
+// ---------------------------------------------------------------------------
+// Stats (right column) — pie + bar charts + summary
+// ---------------------------------------------------------------------------
+
 function _todayKey(now = new Date()) {
-  // Mirror of focus-tracker.todayKey — duplicated rather than imported so
-  // this module doesn't pull in the focus-tracker state machine just for
-  // a date format. If you change one, change the other (8 lines, low risk).
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 
+function _fmtMinutes(min) {
+  // Pretty-print rounded total — < 1 min collapses to "0 min" rather
+  // than "0.4 min" because the user doesn't care about sub-minute noise.
+  const m = Math.round(Number(min) || 0);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
+}
+
+async function renderTodayPie(storage) {
+  const bucket = await getTodayCategoryMinutes(storage);
+  const total = totalMinutes(bucket);
+  const empty = document.getElementById("todayPieEmpty");
+  const totalEl = document.getElementById("todayPieTotal");
+
+  if (total <= 0) {
+    empty.hidden = false;
+    totalEl.textContent = "";
+    if (charts.today) {
+      charts.today.destroy();
+      charts.today = null;
+    }
+    return;
+  }
+  empty.hidden = true;
+  totalEl.textContent = `${_fmtMinutes(total)} tracked today`;
+
+  const data = {
+    labels: CATEGORIES.map((c) => CATEGORY_LABELS[c]),
+    datasets: [
+      {
+        data: CATEGORIES.map((c) => Number(bucket[c] || 0)),
+        backgroundColor: CATEGORIES.map((c) => CATEGORY_COLORS[c]),
+        borderColor: "#0A1F44",
+        borderWidth: 1,
+      },
+    ],
+  };
+
+  if (charts.today) {
+    charts.today.data = data;
+    charts.today.update();
+    return;
+  }
+
+  const ctx = document.getElementById("todayPie");
+  charts.today = new Chart(ctx, {
+    type: "doughnut",
+    data,
+    options: {
+      maintainAspectRatio: false,
+      cutout: "60%",
+      plugins: {
+        legend: {
+          display: true,
+          position: "bottom",
+          labels: { color: "#A8B5D1", font: { size: 11 }, boxWidth: 10 },
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => `${ctx.label}: ${_fmtMinutes(ctx.parsed)}`,
+          },
+        },
+      },
+    },
+  });
+}
+
+async function renderPeriodBar(storage) {
+  const days = ui.periodDays;
+  const buckets = await getLastNDaysCategoryMinutes(storage, days);
+  const empty = document.getElementById("periodBarEmpty");
+  const anyData = buckets.some((b) => totalMinutes(b) > 0);
+
+  if (!anyData) {
+    empty.hidden = false;
+    if (charts.period) {
+      charts.period.destroy();
+      charts.period = null;
+    }
+    return;
+  }
+  empty.hidden = true;
+
+  const labels = buckets.map((b) => _shortLabel(b.date, days));
+  const datasets = CATEGORIES.map((c) => ({
+    label: CATEGORY_LABELS[c],
+    data: buckets.map((b) => Number(b[c] || 0)),
+    backgroundColor: CATEGORY_COLORS[c],
+    borderWidth: 0,
+  }));
+
+  const data = { labels, datasets };
+
+  if (charts.period) {
+    charts.period.data = data;
+    charts.period.update();
+    return;
+  }
+
+  const ctx = document.getElementById("periodBar");
+  charts.period = new Chart(ctx, {
+    type: "bar",
+    data,
+    options: {
+      maintainAspectRatio: false,
+      scales: {
+        x: {
+          stacked: true,
+          ticks: { color: "#A8B5D1", font: { size: 10 } },
+          grid: { color: "rgba(168, 181, 209, 0.08)" },
+        },
+        y: {
+          stacked: true,
+          ticks: {
+            color: "#A8B5D1",
+            font: { size: 10 },
+            // Round y-axis to whole minutes so we don't show "12.4".
+            callback: (v) => `${Math.round(v)}m`,
+          },
+          grid: { color: "rgba(168, 181, 209, 0.08)" },
+        },
+      },
+      plugins: {
+        legend: {
+          display: true,
+          position: "bottom",
+          labels: { color: "#A8B5D1", font: { size: 10 }, boxWidth: 10 },
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => `${ctx.dataset.label}: ${_fmtMinutes(ctx.parsed.y)}`,
+          },
+        },
+      },
+    },
+  });
+}
+
+// "Today" period (1 day) and "5 days" use weekday labels (Mon, Tue);
+// 14 days uses MM-DD because three letters per bar gets unreadable past
+// a week and a half.
+function _shortLabel(dateStr, totalDays) {
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (totalDays > 7) {
+    return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  if (totalDays === 1) return "Today";
+  return d.toLocaleDateString(undefined, { weekday: "short" });
+}
+
 async function renderDailySummary(storage) {
   const last = await storage.get("last_summary");
   const empty = document.getElementById("daily-summary-empty");
   const content = document.getElementById("daily-summary-content");
-  // Stale (yesterday's) summaries don't render — the user should see
-  // "appear after 8 PM" today, not yesterday's review.
   if (!last || !last.date || last.date !== _todayKey()) {
     empty.removeAttribute("hidden");
     content.setAttribute("hidden", "");
@@ -320,8 +464,87 @@ async function renderDailySummary(storage) {
   }
 }
 
-async function renderStats(storage) {
-  await renderDailySummary(storage);
+async function renderQuotaState(storage) {
+  const q = await storage.getSummaryQuota();
+  const remaining = Math.max(0, SUMMARY_QUOTA_PER_DAY - q.manual);
+  const btn = document.getElementById("summarizeBtn");
+  const caption = document.getElementById("summarizeQuota");
+  btn.disabled = remaining === 0;
+  caption.textContent =
+    remaining === 0
+      ? `0 / ${SUMMARY_QUOTA_PER_DAY} remaining — try again tomorrow`
+      : `${remaining} / ${SUMMARY_QUOTA_PER_DAY} remaining today`;
+}
+
+// Build today's events filter mirror of runDailySummary in the service
+// worker. Duplicated here because options.js can't import the worker
+// (different module context) and a shared helper would need a third
+// module. ~10 lines, low risk of drift.
+function _todaysEvents(events, today) {
+  return (events || []).filter((e) => {
+    if (!e || !e.timestamp) return false;
+    return String(e.timestamp).startsWith(today);
+  });
+}
+
+async function runManualSummary(storage) {
+  if (!(await storage.canManuallySummarize())) {
+    status("summarizeStatus", "Daily limit reached.", "bad");
+    return;
+  }
+  const today = _todayKey();
+  const events = await storage.getEvents();
+  const todays = _todaysEvents(events, today);
+  if (todays.length === 0) {
+    status(
+      "summarizeStatus",
+      "No browsing tracked yet today — nothing to summarize.",
+      "bad",
+    );
+    return;
+  }
+
+  const btn = document.getElementById("summarizeBtn");
+  btn.disabled = true;
+  status("summarizeStatus", "Summarizing...");
+
+  try {
+    const settings = await storage.getSettings();
+    const profile = await storage.getProfile();
+    const api = new HerdingCatsAPI(settings.backendUrl || DEFAULT_BACKEND_URL, {
+      userApiKey: settings.userApiKey || null,
+    });
+    // Read the focus log the same way the worker does — by importing
+    // would pull in service_worker.js side-effects, so we read the key
+    // directly. Mirror of getTodaysFocus.
+    const focusLog = (await storage.get(`focus_log_${today}`)) || {};
+    const activeGoals = await storage.getActiveGoals();
+
+    const resp = await api.summary({
+      events: todays,
+      focus_log: focusLog,
+      active_goals: activeGoals.map((g) => g.text),
+      user_profile: profile,
+    });
+    await storage.set("last_summary", { date: today, ...resp });
+    await storage.incrementSummaryQuota("manual");
+    await Promise.all([renderDailySummary(storage), renderQuotaState(storage)]);
+    status("summarizeStatus", "Done.", "good");
+  } catch (err) {
+    if (err instanceof QuotaExceededError) {
+      status("summarizeStatus", "✗ Backend quota — add your API key.", "bad");
+    } else if (err instanceof ServiceDegradedError) {
+      status("summarizeStatus", "✗ Service paused — try later.", "bad");
+    } else {
+      status("summarizeStatus", `✗ ${err.message || "Failed."}`, "bad");
+    }
+    // Don't increment the quota on failure — the user shouldn't lose a
+    // slot to a server-side error. Re-enable the button.
+    await renderQuotaState(storage);
+  }
+}
+
+async function renderRecentActivity(storage) {
   const events = (await storage.getEvents()) || [];
   const ul = document.getElementById("events");
   ul.innerHTML = "";
@@ -332,7 +555,10 @@ async function renderStats(storage) {
     ul.appendChild(li);
     return;
   }
-  for (const e of events.slice().reverse()) {
+  for (const e of events.slice().reverse().slice(0, 50)) {
+    // Only the most recent 50 in the dashboard view — full history is
+    // still in storage; the user just doesn't usually need to scroll
+    // through 200 rows in this corner of the page.
     const li = document.createElement("li");
     const cls = document.createElement("span");
     cls.className = "cls";
@@ -348,21 +574,22 @@ async function renderStats(storage) {
   }
 }
 
-function status(id, text, kind = "") {
-  const el = document.getElementById(id);
-  el.textContent = text;
-  el.className = `status ${kind}`.trim();
+async function renderStats(storage) {
+  await Promise.all([
+    renderTodayPie(storage),
+    renderPeriodBar(storage),
+    renderDailySummary(storage),
+    renderQuotaState(storage),
+    renderRecentActivity(storage),
+  ]);
 }
 
-// Build one <li> for an extracted item. The yours/others distinction
-// is purely about which list it goes in and whether the checkbox is
-// pre-checked — the row HTML is the same shape so addSelectedExtracted
-// can read from both lists uniformly.
+// ---------------------------------------------------------------------------
+// Extract from notes — unchanged from prior iteration, lifted as-is.
+// ---------------------------------------------------------------------------
+
 function _renderSuggestionRow(item, { preChecked, showAssignee }) {
   const li = document.createElement("li");
-  // Stash the data we'll need at "Add selected" time directly on the
-  // <li> via data-* attrs — keeps the row self-contained and avoids
-  // a parallel array we'd have to keep in sync as items get unchecked.
   li.dataset.dueDate = item.due_date || "";
   li.dataset.assignee = item.assignee || "";
 
@@ -379,8 +606,6 @@ function _renderSuggestionRow(item, { preChecked, showAssignee }) {
 
   li.append(cb, input);
 
-  // Annotate other-people's items with "(— Sam, due May 16)" style chip
-  // so the user knows what they're leaving behind if they uncheck.
   if (showAssignee) {
     const meta = document.createElement("span");
     meta.className = "extract-meta muted small";
@@ -390,8 +615,6 @@ function _renderSuggestionRow(item, { preChecked, showAssignee }) {
     if (parts.length > 0) meta.textContent = parts.join(" · ");
     li.appendChild(meta);
   } else if (item.due_date) {
-    // Your own items only get the due date — the assignee is you, no
-    // need to spell that out.
     const meta = document.createElement("span");
     meta.className = "extract-meta muted small";
     meta.textContent = `due ${item.due_date}`;
@@ -409,9 +632,6 @@ function _renderSuggestions(response) {
   othersList.innerHTML = "";
 
   const allItems = Array.isArray(response.all_items) ? response.all_items : [];
-  // v1 fallback path: server returned goals as plain strings + an empty
-  // all_items. Wrap them as fake items so the row renderer doesn't care
-  // which path it's working with.
   const items =
     allItems.length > 0
       ? allItems
@@ -431,20 +651,17 @@ function _renderSuggestions(response) {
   const others = items.filter((it) => !it.is_user);
 
   for (const it of yours) {
-    yoursList.appendChild(
-      _renderSuggestionRow(it, { preChecked: true, showAssignee: false }),
-    );
+    yoursList.appendChild(_renderSuggestionRow(it, { preChecked: true, showAssignee: false }));
   }
   for (const it of others) {
-    othersList.appendChild(
-      _renderSuggestionRow(it, { preChecked: false, showAssignee: true }),
-    );
+    othersList.appendChild(_renderSuggestionRow(it, { preChecked: false, showAssignee: true }));
   }
 
   document.getElementById("extract-yours-count").textContent = String(yours.length);
   document.getElementById("extract-others-count").textContent = String(others.length);
   document.getElementById("extract-yours-details").open = yours.length > 0;
-  document.getElementById("extract-others-details").open = yours.length === 0 && others.length > 0;
+  document.getElementById("extract-others-details").open =
+    yours.length === 0 && others.length > 0;
 
   wrap.hidden = false;
 }
@@ -456,14 +673,9 @@ async function extractGoals(storage) {
     return;
   }
   status("extract-status", "Extracting...");
-  // Hide previous suggestions while a new run is in flight so the user
-  // doesn't accidentally tick a stale list.
   document.getElementById("extract-suggestions").hidden = true;
 
   const settings = await storage.getSettings();
-  // Pull the user's display name from the profile so the v2 prompt can
-  // attribute items. profile.name is "" when not configured — api.js
-  // omits user_name in that case and the backend falls back to v1.
   const profile = await storage.getProfile();
   const api = new HerdingCatsAPI(settings.backendUrl || DEFAULT_BACKEND_URL, {
     userApiKey: settings.userApiKey || null,
@@ -482,27 +694,13 @@ async function extractGoals(storage) {
       return;
     }
     _renderSuggestions(resp);
-    // Wording differs by mode so the user knows whether the per-person
-    // filter is active.
     const mode = allItems.length > 0 ? "v2 (multi-person)" : "v1 (no name set)";
-    status(
-      "extract-status",
-      `Found ${totalCandidates} candidate(s) — ${mode}.`,
-      "good",
-    );
+    status("extract-status", `Found ${totalCandidates} candidate(s) — ${mode}.`, "good");
   } catch (err) {
     if (err instanceof QuotaExceededError) {
-      status(
-        "extract-status",
-        "✗ Daily quota reached. Add your own API key in Settings.",
-        "bad",
-      );
+      status("extract-status", "✗ Daily quota reached. Add your own API key in Settings.", "bad");
     } else if (err instanceof ServiceDegradedError) {
-      status(
-        "extract-status",
-        "✗ Service paused — daily budget reached. Try again tomorrow.",
-        "bad",
-      );
+      status("extract-status", "✗ Service paused — daily budget reached. Try again tomorrow.", "bad");
     } else {
       status("extract-status", `✗ ${err.message || "Extraction failed."}`, "bad");
     }
@@ -510,8 +708,6 @@ async function extractGoals(storage) {
 }
 
 async function addSelectedExtracted(storage) {
-  // Read from BOTH the yours and others lists — user can opt-in to
-  // any item from "Also extracted" by ticking it.
   const lists = [
     document.getElementById("extract-yours-list"),
     document.getElementById("extract-others-list"),
@@ -525,11 +721,7 @@ async function addSelectedExtracted(storage) {
       if (!cb || !cb.checked) continue;
       const text = input.value.trim();
       if (text.length < 5 || text.length > 200) continue;
-      picked.push({
-        text,
-        // dataset values are strings; "" means "no due date" → null.
-        endDate: li.dataset.dueDate || null,
-      });
+      picked.push({ text, endDate: li.dataset.dueDate || null });
     }
   }
   if (picked.length === 0) {
@@ -537,8 +729,6 @@ async function addSelectedExtracted(storage) {
     return;
   }
 
-  // Append (don't overwrite). Dedupe case-insensitively against existing
-  // goals' text so re-extracting the same brief doesn't bloat the list.
   const existing = await storage.getGoals();
   const seen = new Set(existing.map((g) => g.text.toLowerCase()));
   const merged = [...existing];
@@ -552,28 +742,56 @@ async function addSelectedExtracted(storage) {
   }
   await storage.setGoals(merged);
 
-  // Refresh the goal list, clear the suggestions panel + the input.
   await renderGoals(storage);
   document.getElementById("extract-input").value = "";
   document.getElementById("extract-suggestions").hidden = true;
   status(
     "extract-status",
-    added > 0
-      ? `Added ${added} new goal(s).`
-      : "Already on your list — nothing new added.",
+    added > 0 ? `Added ${added} new goal(s).` : "Already on your list — nothing new added.",
     "good",
   );
+}
+
+// ---------------------------------------------------------------------------
+// Misc
+// ---------------------------------------------------------------------------
+
+function status(id, text, kind = "") {
+  const el = document.getElementById(id);
+  el.textContent = text;
+  el.className = `status ${kind}`.trim();
+}
+
+// Send a "settings changed" message to the service worker so it can
+// reschedule the auto-summary alarm against the new time. Best-effort:
+// if the worker isn't around (rare — the runtime spins one up on
+// demand), the change still takes effect on the next browser restart.
+function _notifyWorker(type) {
+  try {
+    if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.sendMessage) {
+      chrome.runtime.sendMessage({ type }).catch(() => {});
+    }
+  } catch {
+    /* swallow — worker eviction or no chrome runtime in test */
+  }
 }
 
 async function main() {
   const storage = new Storage();
 
-  for (const t of TABS) {
-    document
-      .querySelector(`.tab[data-tab="${t}"]`)
-      .addEventListener("click", () => selectTab(t));
+  // Header version chip — best-effort. The manifest read can throw when
+  // the options page is opened outside the extension context (e.g. via
+  // file:// for design review), so swallow.
+  try {
+    const tag = document.getElementById("versionTag");
+    if (tag && typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getManifest) {
+      tag.textContent = `v${chrome.runtime.getManifest().version}`;
+    }
+  } catch {
+    /* swallow */
   }
 
+  // ---- Goals ---------------------------------------------------------
   document.getElementById("addGoalBtn").addEventListener("click", async () => {
     const textInput = document.getElementById("newGoalText");
     const startInput = document.getElementById("newGoalStart");
@@ -602,81 +820,65 @@ async function main() {
     await renderGoals(storage);
   });
 
-  document
-    .getElementById("showCompleted")
-    .addEventListener("change", async (e) => {
-      ui.showCompleted = e.target.checked;
-      await renderGoals(storage);
-    });
+  document.getElementById("showCompleted").addEventListener("change", async (e) => {
+    ui.showCompleted = e.target.checked;
+    await renderGoals(storage);
+  });
 
-  document
-    .getElementById("saveSettings")
-    .addEventListener("click", async () => {
-      const delivery = document.querySelector(
-        '#nudgeDelivery input[name="delivery"]:checked',
-      );
-      const aliasInput = document.getElementById("userAliases").value;
-      const aliases = aliasInput
-        .split(",")
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0)
-        .slice(0, 10);
-      await storage.setSettings({
-        backendUrl: document.getElementById("backendUrl").value.trim(),
-        userApiKey: document.getElementById("userApiKey").value.trim(),
-        nudgeDelivery: delivery ? delivery.value : NUDGE_DELIVERY_DEFAULT,
-        nudgeAudioEnabled: document.getElementById("nudgeAudioEnabled")
-          .checked,
-        userAliases: aliases,
-        strictModeEnabled: document.getElementById("strictModeEnabled").checked,
-      });
-      await storage.setProfile({
-        name: document.getElementById("profileName").value,
-        tone: _selectedTone(),
-      });
-      status("connStatus", "Saved.", "good");
-    });
+  document.getElementById("extract-btn").addEventListener("click", () => extractGoals(storage));
+  document.getElementById("extract-add").addEventListener("click", () => addSelectedExtracted(storage));
 
-  document
-    .getElementById("testConnection")
-    .addEventListener("click", async () => {
-      status("connStatus", "Checking...");
-      const url =
-        document.getElementById("backendUrl").value.trim() ||
-        DEFAULT_BACKEND_URL;
-      const api = new HerdingCatsAPI(url);
-      const body = await api.health();
-      if (body == null) {
-        status("connStatus", "✗ Service offline.", "bad");
-        return;
-      }
-      const provider = body.llm_provider || "unknown";
-      const model = body.llm_model || "unknown";
-      if (body.llm_connected) {
-        status(
-          "connStatus",
-          `✓ Connected to ${provider} (${model})`,
-          "good",
-        );
-      } else {
-        // 503 from /health — backend reachable but LLM probe failed.
-        status(
-          "connStatus",
-          `✗ Reached backend but ${provider} (${model}) is down`,
-          "bad",
-        );
-      }
+  // ---- Settings ------------------------------------------------------
+  document.getElementById("saveSettings").addEventListener("click", async () => {
+    const delivery = document.querySelector('#nudgeDelivery input[name="delivery"]:checked');
+    const aliasInput = document.getElementById("userAliases").value;
+    const aliases = aliasInput
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+      .slice(0, 10);
+    const beforeTime = (await storage.getSettings()).autoSummaryTime;
+    const newTime = document.getElementById("autoSummaryTime").value || "";
+    await storage.setSettings({
+      backendUrl: document.getElementById("backendUrl").value.trim(),
+      userApiKey: document.getElementById("userApiKey").value.trim(),
+      nudgeDelivery: delivery ? delivery.value : NUDGE_DELIVERY_DEFAULT,
+      nudgeAudioEnabled: document.getElementById("nudgeAudioEnabled").checked,
+      userAliases: aliases,
+      strictModeEnabled: document.getElementById("strictModeEnabled").checked,
+      autoSummaryTime: newTime,
     });
+    await storage.setProfile({
+      name: document.getElementById("profileName").value,
+      tone: _selectedTone(),
+    });
+    if (newTime !== beforeTime) {
+      _notifyWorker("reschedule_daily_summary");
+    }
+    status("saveStatus", "Saved.", "good");
+  });
 
-  // Test voice — uses the *currently selected* tone radio so the user can
-  // preview voice changes before hitting Save. Always opt-in (button click);
-  // never auto-fires.
+  document.getElementById("testConnection").addEventListener("click", async () => {
+    status("connStatus", "Checking...");
+    const url = document.getElementById("backendUrl").value.trim() || DEFAULT_BACKEND_URL;
+    const api = new HerdingCatsAPI(url);
+    const body = await api.health();
+    if (body == null) {
+      status("connStatus", "✗ Service offline.", "bad");
+      return;
+    }
+    const provider = body.llm_provider || "unknown";
+    const model = body.llm_model || "unknown";
+    if (body.llm_connected) {
+      status("connStatus", `✓ ${provider} (${model})`, "good");
+    } else {
+      status("connStatus", `✗ ${provider} (${model}) down`, "bad");
+    }
+  });
+
   document.getElementById("testVoice").addEventListener("click", async () => {
     const tone = _selectedTone();
-    const ok = await speakNudge(
-      "This is how I'll sound when I nudge you.",
-      tone,
-    );
+    const ok = await speakNudge("This is how I'll sound when I nudge you.", tone);
     status(
       "testVoiceStatus",
       ok ? `Spoke sample (${tone}).` : "✗ TTS not available.",
@@ -684,19 +886,26 @@ async function main() {
     );
   });
 
+  // ---- Stats column --------------------------------------------------
   document.getElementById("clearEvents").addEventListener("click", async () => {
     await storage.set("events", []);
-    await renderStats(storage);
+    await renderRecentActivity(storage);
   });
 
-  document
-    .getElementById("extract-btn")
-    .addEventListener("click", () => extractGoals(storage));
-  document
-    .getElementById("extract-add")
-    .addEventListener("click", () => addSelectedExtracted(storage));
+  document.getElementById("summarizeBtn").addEventListener("click", () => runManualSummary(storage));
 
-  selectTab(initialTab());
+  for (const btn of document.querySelectorAll(".period-btn")) {
+    btn.addEventListener("click", async () => {
+      const days = Number(btn.dataset.period);
+      if (!Number.isInteger(days) || days < 1) return;
+      ui.periodDays = days;
+      for (const b of document.querySelectorAll(".period-btn")) {
+        b.setAttribute("aria-selected", String(b === btn));
+      }
+      await renderPeriodBar(storage);
+    });
+  }
+
   await Promise.all([
     renderGoals(storage),
     renderSettings(storage),
