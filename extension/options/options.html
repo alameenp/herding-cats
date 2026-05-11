@@ -17,15 +17,41 @@
       </nav>
 
       <section id="tab-goals" class="panel" hidden>
-        <h2>Today's goals</h2>
-        <p class="muted">One goal per line. Keep it short.</p>
-        <textarea
-          id="goals"
-          rows="8"
-          placeholder="Finish ARIMA homework&#10;Review ML paper"
-        ></textarea>
-        <button class="primary" id="saveGoals">Save</button>
-        <p class="status" id="goalsStatus"></p>
+        <h2>Your goals</h2>
+        <p class="muted small">
+          Date range is optional. Leave blank for "active until you mark
+          it done." Only active (not completed, in date range) goals are
+          sent to the classifier.
+        </p>
+
+        <div class="goal-add">
+          <input
+            id="newGoalText"
+            type="text"
+            placeholder="Finish ARIMA homework"
+            maxlength="200"
+          />
+          <div class="goal-add-row">
+            <label class="small muted" for="newGoalStart">Start</label>
+            <input id="newGoalStart" type="date" />
+            <label class="small muted" for="newGoalEnd">End</label>
+            <input id="newGoalEnd" type="date" />
+            <button class="primary" id="addGoalBtn">Add</button>
+          </div>
+          <p class="status" id="addGoalStatus"></p>
+        </div>
+
+        <div class="goal-filter">
+          <label class="goal-filter-label">
+            <input type="checkbox" id="showCompleted" />
+            <span class="small muted">Show completed</span>
+          </label>
+        </div>
+
+        <ul id="goalList" class="goal-list"></ul>
+        <p class="muted small" id="goalListEmpty" hidden>
+          Add your first goal above to start being classified.
+        </p>
 
         <h3 class="extract-heading">Or paste meeting notes / brief</h3>
         <p class="muted small">

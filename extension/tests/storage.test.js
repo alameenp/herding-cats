@@ -107,9 +107,11 @@ describe("Storage", () => {
     expect((await storage.getTabResult(22)).url).toBe("b");
   });
 
-  it("setGoals coerces non-arrays to []", async () => {
-    await storage.setGoals(undefined);
-    expect(await storage.getGoals()).toEqual([]);
+  it("setGoals throws on non-array input (was coerce-to-[] before goal-object PR)", async () => {
+    // Strict-validation contract from the goals-with-dates PR — silent
+    // coercion would now mask real shape bugs in the options page or the
+    // extract-goals flow.
+    await expect(storage.setGoals(undefined)).rejects.toThrow(/expected an array/);
   });
 
   it("constructor throws when no chrome.storage.local available", () => {
@@ -176,14 +178,31 @@ describe("Storage", () => {
     await storage.set("classification_cache", {
       "https://x.com/": { result: { classification: "PRODUCTIVE" }, ts: 1 },
     });
-    await storage.setGoals(["new goal"]);
+    await storage.setGoals([
+      {
+        id: "g1",
+        text: "new goal",
+        startDate: null,
+        endDate: null,
+        createdAt: "2026-05-12T00:00:00Z",
+        completedAt: null,
+      },
+    ]);
     expect(await storage.get("classification_cache")).toEqual({});
   });
 
   it("setGoals tolerates an empty / missing cache", async () => {
     // No prior cache write — shouldn't throw, should still set goals.
-    await storage.setGoals(["g"]);
-    expect(await storage.getGoals()).toEqual(["g"]);
+    const g = {
+      id: "g1",
+      text: "g",
+      startDate: null,
+      endDate: null,
+      createdAt: "2026-05-12T00:00:00Z",
+      completedAt: null,
+    };
+    await storage.setGoals([g]);
+    expect(await storage.getGoals()).toEqual([g]);
     expect(await storage.get("classification_cache")).toEqual({});
   });
 
@@ -246,5 +265,101 @@ describe("Storage", () => {
     await storage.clearPendingNudge(1);
     expect(await storage.get("pending_nudge_1")).toBeNull();
     expect(await storage.get("pending_nudge_2")).toEqual({ url: "b" });
+  });
+
+  // ------------------------------------------------------------------ //
+  // Goal object model — migration from string[] + active filter +
+  // CRUD helpers.
+  // ------------------------------------------------------------------ //
+
+  it("getGoals migrates legacy string[] to objects on first read and persists", async () => {
+    // Simulate the pre-migration shape sitting in storage.
+    await storage.set("goals", ["A", "B"]);
+    const first = await storage.getGoals();
+    expect(first).toHaveLength(2);
+    expect(first[0].text).toBe("A");
+    expect(first[1].text).toBe("B");
+    expect(first[0].id).toBeTruthy();
+    expect(first[0].createdAt).toBeTruthy();
+    expect(first[0].completedAt).toBeNull();
+
+    // The migrated shape was persisted — the second read returns the
+    // exact same objects (same ids), so the migration is idempotent.
+    const second = await storage.getGoals();
+    expect(second.map((g) => g.id)).toEqual(first.map((g) => g.id));
+    expect(second.map((g) => g.text)).toEqual(["A", "B"]);
+  });
+
+  it("setGoals rejects non-array, missing id, and missing/empty text", async () => {
+    await expect(storage.setGoals("not an array")).rejects.toThrow(/expected an array/);
+    await expect(storage.setGoals([{ text: "no id" }])).rejects.toThrow(/id must be a non-empty string/);
+    await expect(storage.setGoals([{ id: "x", text: "" }])).rejects.toThrow(/text must be a non-empty string/);
+    await expect(storage.setGoals([{ id: "x" }])).rejects.toThrow(/text must be a non-empty string/);
+  });
+
+  it("getActiveGoals filters: incomplete + within window", async () => {
+    const today = "2026-05-12";
+    await storage.setGoals([
+      // active — no dates, no completion
+      { id: "a", text: "ongoing", startDate: null, endDate: null, createdAt: "2026-05-01T00:00:00Z", completedAt: null },
+      // not active — startDate in the future
+      { id: "b", text: "future", startDate: "2026-05-20", endDate: null, createdAt: "2026-05-01T00:00:00Z", completedAt: null },
+      // not active — endDate in the past
+      { id: "c", text: "expired", startDate: null, endDate: "2026-05-10", createdAt: "2026-05-01T00:00:00Z", completedAt: null },
+      // not active — completed
+      { id: "d", text: "done", startDate: null, endDate: null, createdAt: "2026-05-01T00:00:00Z", completedAt: "2026-05-11T10:00:00Z" },
+      // active — within window
+      { id: "e", text: "in-window", startDate: "2026-05-10", endDate: "2026-05-20", createdAt: "2026-05-01T00:00:00Z", completedAt: null },
+    ]);
+    const active = await storage.getActiveGoals({ today });
+    expect(active.map((g) => g.id).sort()).toEqual(["a", "e"]);
+  });
+
+  it("markGoalCompleted sets completedAt; markGoalActive clears it", async () => {
+    await storage.setGoals([
+      { id: "g1", text: "x", startDate: null, endDate: null, createdAt: "2026-05-01T00:00:00Z", completedAt: null },
+    ]);
+    await storage.markGoalCompleted("g1");
+    let after = await storage.getGoals();
+    expect(after[0].completedAt).toBeTruthy();
+
+    await storage.markGoalActive("g1");
+    after = await storage.getGoals();
+    expect(after[0].completedAt).toBeNull();
+  });
+
+  it("updateGoal merges partial fields without dropping the others", async () => {
+    await storage.setGoals([
+      { id: "g1", text: "old", startDate: "2026-05-01", endDate: null, createdAt: "2026-05-01T00:00:00Z", completedAt: null },
+    ]);
+    await storage.updateGoal("g1", { text: "new", endDate: "2026-05-30" });
+    const [g] = await storage.getGoals();
+    expect(g.text).toBe("new");
+    expect(g.endDate).toBe("2026-05-30");
+    // Untouched fields survive the merge.
+    expect(g.startDate).toBe("2026-05-01");
+    expect(g.createdAt).toBe("2026-05-01T00:00:00Z");
+    expect(g.completedAt).toBeNull();
+  });
+
+  it("deleteGoal removes only the matching goal and persists", async () => {
+    await storage.setGoals([
+      { id: "g1", text: "a", startDate: null, endDate: null, createdAt: "2026-05-01T00:00:00Z", completedAt: null },
+      { id: "g2", text: "b", startDate: null, endDate: null, createdAt: "2026-05-01T00:00:00Z", completedAt: null },
+    ]);
+    await storage.deleteGoal("g1");
+    const after = await storage.getGoals();
+    expect(after.map((g) => g.id)).toEqual(["g2"]);
+  });
+
+  it("any goal write (mark/update/delete) re-invalidates the cache", async () => {
+    // Regression — the cache must be wiped on every shape-changing write,
+    // not just the original "save the textarea" path.
+    await storage.setGoals([
+      { id: "g1", text: "x", startDate: null, endDate: null, createdAt: "2026-05-01T00:00:00Z", completedAt: null },
+    ]);
+    await storage.set("classification_cache", { "u": { x: 1 } });
+    await storage.markGoalCompleted("g1");
+    expect(await storage.get("classification_cache")).toEqual({});
   });
 });

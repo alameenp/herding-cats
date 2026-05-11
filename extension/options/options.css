@@ -224,3 +224,108 @@ button.primary:hover { background: var(--brand-accent-strong); border-color: var
   color: var(--brand-accent-strong);
   font-weight: 600;
 }
+
+/* ---------------------------------------------------------------- */
+/* Goals tab — add form, filter toggle, list of goal rows.          */
+/* ---------------------------------------------------------------- */
+
+.goal-add {
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
+  padding: 12px;
+  margin: 8px 0 16px;
+  background: var(--brand-surface);
+}
+.goal-add input[type="text"] {
+  width: 100%;
+  margin: 0 0 8px;
+}
+.goal-add-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.goal-add-row input[type="date"] {
+  width: auto;
+  min-width: 130px;
+}
+.goal-add-row .primary {
+  margin-left: auto;
+}
+
+.goal-filter {
+  margin: 0 0 8px;
+}
+.goal-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: normal;
+  cursor: pointer;
+}
+.goal-filter-label input[type="checkbox"] {
+  margin: 0;
+}
+
+.goal-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
+  background: var(--brand-bg);
+}
+.goal-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--brand-border);
+  font-size: 13px;
+}
+.goal-item:last-child { border-bottom: 0; }
+
+.goal-cb { margin: 0; }
+.goal-text {
+  cursor: text;
+  word-break: break-word;
+}
+.goal-text-edit {
+  width: 100%;
+}
+
+.goal-dates {
+  display: flex;
+  gap: 4px;
+}
+.goal-date {
+  width: 130px;
+  font-size: 12px;
+  padding: 4px 6px;
+}
+
+.goal-delete {
+  background: transparent;
+  border: 0;
+  color: var(--brand-text-muted);
+  font-size: 18px;
+  line-height: 1;
+  padding: 0 6px;
+  cursor: pointer;
+}
+.goal-delete:hover { color: var(--brand-warn); background: transparent; }
+
+.goal-completed .goal-text {
+  color: var(--brand-text-muted);
+  text-decoration: line-through;
+}
+
+.goal-row-error {
+  /* Spans the full row regardless of grid layout. */
+  grid-column: 1 / -1;
+  color: var(--brand-warn);
+  margin-top: 4px;
+}

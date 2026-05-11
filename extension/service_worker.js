@@ -191,7 +191,9 @@ export async function runDailySummary(deps = {}) {
   }
 
   const focusLog = await getTodaysFocus(storage, deps);
-  const goals = await storage.getGoals();
+  // Only goals that are still active today are relevant to the summary.
+  // Backend wants a list[str], so map down before sending.
+  const activeGoals = await storage.getActiveGoals(deps);
   const profile = await storage.getProfile();
 
   const api = deps.api || (await HerdingCatsAPI.fromStorage(storage));
@@ -200,7 +202,7 @@ export async function runDailySummary(deps = {}) {
     resp = await api.summary({
       events: todays,
       focus_log: focusLog,
-      active_goals: goals,
+      active_goals: activeGoals.map((g) => g.text),
       user_profile: profile,
     });
   } catch (err) {
@@ -432,8 +434,11 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
     return;
   }
 
-  const goals = await storage.getGoals();
-  if (!goals || goals.length === 0) {
+  // Active goals only: completed goals + ones outside their date range
+  // are excluded from the prompt. Same behaviour as "no goals at all"
+  // when nothing is active — show the badge, skip the predict call.
+  const activeGoals = await storage.getActiveGoals(deps);
+  if (!activeGoals || activeGoals.length === 0) {
     // Nudge the user to add a goal so the popup shows a useful empty state.
     if (typeof chrome !== "undefined" && chrome.action && chrome.action.setBadgeText) {
       await chrome.action.setBadgeText({ tabId, text: BADGE_TEXT_NEEDS_GOAL });
@@ -474,7 +479,14 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
   // will skip the user_profile field entirely and the backend uses its
   // own defaults ("you" + gentle).
   const profile = await storage.getProfile();
-  const body = buildRequestBody(tab, goals, recent, profile);
+  // Backend contract is unchanged — list[str] of goal text. Goal objects
+  // (id/dates/completedAt) stay client-side.
+  const body = buildRequestBody(
+    tab,
+    activeGoals.map((g) => g.text),
+    recent,
+    profile,
+  );
 
   try {
     const api = deps.api || (await HerdingCatsAPI.fromStorage(storage));

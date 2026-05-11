@@ -165,9 +165,10 @@ extension/
                          palette (amber on dark navy, color-blind safe)
                          defined in extension/styles/brand.css. Reactive
                          to storage changes.
-  options/               Goals (textarea), backend URL + BYO key, recent
-                         activity list. Tab routing via ?tab=... so the
-                         popup links can deep-link to a section.
+  options/               Goals (structured list with date ranges +
+                         completion checkboxes), backend URL + BYO key,
+                         recent activity list. Tab routing via ?tab=...
+                         so the popup links can deep-link to a section.
   tests/                 Vitest unit tests against pure logic (URL filter,
                          throttle, request builder, storage round-trips).
 ```
@@ -180,6 +181,32 @@ ChromaDB self-host mode (`MEMORY_ENABLE=true`).
 Per-IP daily quota and the `$5/day` budget cap on the backend mean the
 extension can ship without auth: an anonymous user gets ~50 classifications/day
 before being asked to plug in their own key via `X-User-API-Key`.
+
+### Goal model (client-side)
+
+Each goal in `chrome.storage.local["goals"]` is an object:
+
+```
+{
+  id:          uuid v4 generated client-side
+  text:        the goal text shown to the LLM
+  startDate:   "YYYY-MM-DD" or null (active from creation)
+  endDate:     "YYYY-MM-DD" or null (open-ended)
+  createdAt:   ISO timestamp
+  completedAt: ISO timestamp; null = not yet done
+}
+```
+
+A goal is **active today** iff `completedAt` is null AND today falls
+inside `[startDate, endDate]` (either bound omitted = unbounded on
+that side). `service_worker.js` only sends `g.text` for active goals to
+`/predict` — the backend contract stays `goals: list[str]`. Completed
+goals stay in storage so the user can un-complete them, but they never
+appear in a classification request.
+
+Legacy `string[]` goals are auto-migrated to objects on first read by
+`storage.getGoals()` and persisted back, so this PR is non-breaking
+for users with existing storage.
 
 ## Configuration sources of truth
 
