@@ -329,3 +329,34 @@ button.primary:hover { background: var(--brand-accent-strong); border-color: var
   color: var(--brand-warn);
   margin-top: 4px;
 }
+
+/* Extract-from-notes — two collapsible groups. */
+.extract-group {
+  margin: 8px 0;
+  border: 1px solid var(--brand-border);
+  border-radius: 4px;
+  background: var(--brand-bg);
+}
+.extract-group > summary {
+  cursor: pointer;
+  padding: 8px 12px;
+  font-weight: 500;
+  user-select: none;
+}
+.extract-list {
+  list-style: none;
+  padding: 0 12px 8px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.extract-list li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+.extract-meta {
+  white-space: nowrap;
+}

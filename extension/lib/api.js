@@ -129,11 +129,26 @@ export class HerdingCatsAPI {
     return await resp.json();
   }
 
-  async extractGoals(text) {
+  // Accepts either a bare string (legacy) or an options bag so callers
+  // can pass `user_name` + `user_aliases` for the v2 multi-person prompt.
+  // Returns `{ goals, all_items }` — `all_items` is empty in the v1
+  // fallback path (no user_name), populated when the v2 prompt fires.
+  async extractGoals(input) {
+    const opts = typeof input === "string" ? { text: input } : input || {};
+    const body = {
+      text: opts.text,
+    };
+    if (opts.user_name && opts.user_name.trim().length > 0) {
+      body.user_name = opts.user_name.trim();
+      body.user_aliases = Array.isArray(opts.user_aliases)
+        ? opts.user_aliases.filter((a) => typeof a === "string" && a.trim().length > 0)
+        : [];
+    }
+
     const resp = await this._request("/extract-goals", {
       method: "POST",
       headers: this._headers(),
-      body: JSON.stringify({ text }),
+      body: JSON.stringify(body),
     });
     if (resp.status === 429) {
       throw new QuotaExceededError(await _detail(resp));

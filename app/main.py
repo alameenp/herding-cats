@@ -4,6 +4,7 @@ import re
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import date
 from typing import Optional
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
@@ -454,7 +455,18 @@ def extract_goals_endpoint(
         )
 
     try:
-        goals = extract_goals_from_text(classifier.llm, body.text)
+        # `today` is computed server-side rather than read from the
+        # request so the LLM's date-resolution is consistent and
+        # tamper-resistant. Local time on the Cloud Run worker; close
+        # enough for the "Friday means upcoming Friday" use case.
+        today_iso = date.today().isoformat()
+        goals, all_items = extract_goals_from_text(
+            classifier.llm,
+            body.text,
+            user_name=body.user_name,
+            user_aliases=body.user_aliases,
+            today=today_iso,
+        )
     except LLMUnavailable as e:
         if not byo:
             abuse.decrement_quota(ip)
@@ -463,4 +475,4 @@ def extract_goals_endpoint(
     if not byo:
         abuse.add_to_budget(abuse.estimated_cost_per_call(settings.LLM_PROVIDER))
 
-    return ExtractGoalsResponse(goals=goals)
+    return ExtractGoalsResponse(goals=goals, all_items=all_items)

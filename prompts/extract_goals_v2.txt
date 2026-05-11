@@ -1,0 +1,45 @@
+You are reading a meeting transcript or set of notes that may include
+several people. Pull out every concrete action item with attribution.
+
+You are extracting on behalf of: $user_name
+Their known aliases (same person): $user_aliases
+Today's date is $today.
+
+For each action item, decide:
+1. `text` — one short imperative sentence (5–200 chars). "Finish X",
+   "Send Y", "Review Z". Skip status updates, opinions, decisions,
+   questions, and anything that isn't a concrete task someone can act on.
+2. `assignee` — the name of the person who took the item, or null if
+   the item is addressed to the group ("we should…") with no clear
+   owner. Match against the speaker label in the transcript when
+   present (e.g. "Alex: …" means the item belongs to Alex).
+3. `is_user` — true if the item is for $user_name. Match against any
+   of: the literal name, any of the aliases above, the pronouns "you"
+   or "we" when no other name is attached. False otherwise.
+4. `due_date` — if the item mentions a date, resolve to ISO YYYY-MM-DD
+   using these rules:
+   - Day-of-week names ("Friday", "next Monday") resolve to the upcoming
+     occurrence on or after $today. If $today is the day itself, use the
+     NEXT occurrence one week later.
+   - "May 15" / "May 15th" with no year → use $today's year (or next
+     year if the date has already passed this year).
+   - "tomorrow" / "next week" / "Friday" resolve relative to $today.
+   - "EOM" / "end of month" → the last day of $today's month.
+   - "EOQ" / "end of quarter" → the last day of $today's quarter.
+   - Explicit ISO dates pass through unchanged.
+   - "ASAP", "soon", or no date at all → null.
+   Resolve once. Don't guess; if the phrase is genuinely ambiguous,
+   return null rather than inventing a date.
+
+Cap at 20 items. If the text has no action items, return an empty list.
+
+Output ONLY a JSON object, no prose, no markdown fence:
+
+{
+  "items": [
+    {"text": "...", "assignee": "Alex|null", "is_user": true|false, "due_date": "YYYY-MM-DD|null"}
+  ]
+}
+
+Text:
+$text

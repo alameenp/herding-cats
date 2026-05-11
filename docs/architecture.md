@@ -208,6 +208,28 @@ Legacy `string[]` goals are auto-migrated to objects on first read by
 `storage.getGoals()` and persisted back, so this PR is non-breaking
 for users with existing storage.
 
+### Extract-from-notes (multi-person)
+
+`POST /extract-goals` has two modes selected automatically by whether
+`user_name` is supplied:
+
+- **v1 (no `user_name`)** — `prompts/extract_goals_v1.txt`, returns
+  every action item as a goal. The original behaviour, kept as a
+  fallback so an extension that hasn't read settings can still call
+  the endpoint.
+- **v2 (`user_name` + optional `user_aliases`)** —
+  `prompts/extract_goals_v2.txt`, the multi-person prompt. The LLM
+  attributes each action item to a person, flags the user's items via
+  `is_user`, and resolves relative-date phrasing ("Friday", "EOM",
+  "May 15") against a server-computed `today_iso`.
+
+The response shape is the same in both modes: `{goals: list[str],
+all_items: list[ActionItem]}`. `goals` is the user-only subset (fed
+into `/predict` unchanged); `all_items` is the full attributed list
+(rendered in the options page's "Also extracted" section, empty in v1).
+`ActionItem` items carry `due_date`, which the extension uses to
+populate the new goal's `endDate` when the user adds it.
+
 ## Configuration sources of truth
 
 There are three centralised config files. Anything tunable lives in one of
