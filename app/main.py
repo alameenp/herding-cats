@@ -132,6 +132,7 @@ async def origin_guard(request: Request, call_next):
 
 
 # Prometheus /metrics — instruments request counts/latency by handler.
+# Scraped by the Cloud Run revision's built-in metrics pipeline.
 Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 
 
