@@ -1,0 +1,25 @@
+<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Herding Cats logo">
+  <title>Herding Cats logo</title>
+  <desc>Minimalist cat face on a deep navy background — the Herding Cats brand mark.</desc>
+
+  <!-- Rounded square background -->
+  <rect width="200" height="200" rx="32" fill="#292966"/>
+
+  <!-- Cat ears (triangles) -->
+  <path d="M 70 76 L 82 50 L 94 76 Z" fill="#E8E8FF"/>
+  <path d="M 106 76 L 118 50 L 130 76 Z" fill="#E8E8FF"/>
+
+  <!-- Inner ear (dark) -->
+  <path d="M 76 74 L 82 60 L 88 74 Z" fill="#292966"/>
+  <path d="M 112 74 L 118 60 L 124 74 Z" fill="#292966"/>
+
+  <!-- Head / face -->
+  <ellipse cx="100" cy="110" rx="44" ry="42" fill="#E8E8FF"/>
+
+  <!-- Eyes -->
+  <circle cx="86" cy="106" r="4.5" fill="#292966"/>
+  <circle cx="114" cy="106" r="4.5" fill="#292966"/>
+
+  <!-- Tiny nose / mouth (subtle) -->
+  <circle cx="100" cy="124" r="1.8" fill="#292966" opacity="0.6"/>
+</svg>
