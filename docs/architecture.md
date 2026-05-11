@@ -162,9 +162,9 @@ extension/
                          array at 200 entries (oldest evicted) so the
                          recent_events sent to /predict stays bounded.
   popup/                 360px popup, vanilla CSS pulling from the brand
-                         palette (purple/lavender on white) defined in
-                         extension/styles/brand.css. Reactive to storage
-                         changes.
+                         palette (amber on dark navy, color-blind safe)
+                         defined in extension/styles/brand.css. Reactive
+                         to storage changes.
   options/               Goals (textarea), backend URL + BYO key, recent
                          activity list. Tab routing via ?tab=... so the
                          popup links can deep-link to a section.

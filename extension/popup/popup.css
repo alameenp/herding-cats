@@ -67,7 +67,10 @@ body {
   width: 16px;
   left: 2px;
   top: 2px;
-  background: var(--brand-bg);
+  /* White thumb so it's visible against both the off-state grey track
+   * and the on-state amber track. --brand-bg is dark navy in this
+   * theme; using it would make the thumb invisible against the slider. */
+  background: var(--brand-text);
   border-radius: 50%;
   transition: transform 0.15s;
 }
@@ -134,7 +137,8 @@ main {
 
 .primary {
   background: var(--brand-accent);
-  color: var(--brand-bg);
+  /* Dark text on amber — white-on-amber fails AA contrast. */
+  color: var(--brand-text-on-accent);
   border: 0;
   border-radius: 6px;
   padding: 10px 16px;

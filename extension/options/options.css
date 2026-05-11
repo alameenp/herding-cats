@@ -88,7 +88,8 @@ button:hover { background: var(--brand-border); }
 
 button.primary {
   background: var(--brand-accent);
-  color: var(--brand-bg);
+  /* Dark text on amber — white-on-amber fails AA contrast. */
+  color: var(--brand-text-on-accent);
   border-color: var(--brand-accent);
 }
 button.primary:hover { background: var(--brand-accent-strong); border-color: var(--brand-accent-strong); }
