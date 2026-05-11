@@ -208,6 +208,32 @@ Legacy `string[]` goals are auto-migrated to objects on first read by
 `storage.getGoals()` and persisted back, so this PR is non-breaking
 for users with existing storage.
 
+### Strict mode (opt-in redirect)
+
+When `settings.strictModeEnabled` is true, `service_worker.js` hijacks
+the tab on any UNPRODUCTIVE classification that isn't flagged
+`is_essential`:
+
+1. Compute the page's hostname.
+2. If `strict_cooldown_<hostname>` exists and hasn't expired → stay on
+   the page, but fire a higher-frequency nudge throttled by
+   `strict_last_nudge_<hostname>` (default 90 s vs the regular 1 hr).
+3. Otherwise → `chrome.tabs.update(tabId, { url:
+   chrome-extension://…/strict/strict.html?return=<encoded URL> })`.
+
+The strict page reads `?return`, renders the user's active goals
+(each linked via the optional `workingUrl`), and exposes "Take me back
+for 5 minutes" → writes `strict_cooldown_<hostname> = now + 5 min`
+then navigates back. Cooldown duration + nudge frequency live on
+`settings` (`strictModeCooldownMs` / `strictModeNudgeFrequencyMs`) so
+they can be tuned per user without a rebuild.
+
+Off by default. Essential pages (banking, healthcare, government)
+short-circuit before the strict-mode branch via the static essential
+filter in `extension/lib/essential-domains.js` AND the LLM's
+`is_essential` flag — both must agree the page is non-essential before
+strict mode redirects.
+
 ### Extract-from-notes (multi-person)
 
 `POST /extract-goals` has two modes selected automatically by whether

@@ -1,0 +1,97 @@
+/* Brand tokens are the single source of truth — see ../styles/brand.css. */
+@import url("../styles/brand.css");
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--brand-bg);
+  color: var(--brand-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
+    sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+main {
+  max-width: 560px;
+  margin: 12vh auto 0;
+  padding: 32px 24px;
+  text-align: center;
+}
+
+h1 {
+  font-size: 36px;
+  margin: 0 0 8px;
+  color: var(--brand-text);
+  letter-spacing: -0.01em;
+}
+
+.subtitle {
+  margin: 0 0 32px;
+  color: var(--brand-text-muted);
+}
+
+h2 {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--brand-text-muted);
+  margin: 0 0 12px;
+}
+
+.goals {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 32px;
+  background: var(--brand-surface);
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
+  text-align: left;
+}
+.goals li {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--brand-border);
+}
+.goals li:last-child { border-bottom: 0; }
+.goals a {
+  color: var(--brand-accent);
+  text-decoration: none;
+  font-weight: 500;
+}
+.goals a:hover { text-decoration: underline; }
+
+.actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin: 0 0 32px;
+}
+
+button {
+  background: var(--brand-surface);
+  color: var(--brand-text);
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
+  padding: 10px 18px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+}
+button:hover { background: var(--brand-border); }
+
+button.primary {
+  background: var(--brand-accent);
+  color: var(--brand-text-on-accent);
+  border-color: var(--brand-accent);
+}
+button.primary:hover {
+  background: var(--brand-accent-strong);
+  border-color: var(--brand-accent-strong);
+}
+
+.muted { color: var(--brand-text-muted); }
+.small { font-size: 12px; }
+.footnote { margin: 0; }

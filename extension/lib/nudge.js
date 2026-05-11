@@ -197,7 +197,12 @@ export async function fireNudge(
   }
 
   const domain = _domain(url);
-  if (await isThrottled(storage, domain)) {
+  // Strict-mode cooldown uses a separate, faster per-domain throttle
+  // (strictModeNudgeFrequencyMs, ~90s) and tracks the last fire under
+  // its own storage key. The caller passes ignoreDomainThrottle:true to
+  // bypass the 1-hour default; tests likewise pass it to verify the
+  // strict-mode path fires.
+  if (!deps.ignoreDomainThrottle && (await isThrottled(storage, domain))) {
     return { fired: false, reason: "throttled" };
   }
 

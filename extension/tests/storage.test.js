@@ -200,6 +200,7 @@ describe("Storage", () => {
       endDate: null,
       createdAt: "2026-05-12T00:00:00Z",
       completedAt: null,
+      workingUrl: null,
     };
     await storage.setGoals([g]);
     expect(await storage.getGoals()).toEqual([g]);

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stay on task — Herding Cats</title>
+    <link rel="stylesheet" href="strict.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Stay on task.</h1>
+      <p class="subtitle">
+        We redirected you because this page didn't match your active goals.
+      </p>
+
+      <h2>Your active goals</h2>
+      <ul id="goals" class="goals"></ul>
+      <p class="muted small" id="goals-empty" hidden>
+        You don't have any active goals right now. Open the goals page to
+        add one.
+      </p>
+
+      <div class="actions">
+        <button class="primary" id="back">
+          Take me back for 5 minutes
+        </button>
+        <button id="goalsLink">Open my goals page</button>
+      </div>
+
+      <p class="muted small footnote">
+        During the 5-minute escape, nudges fire more frequently. After it
+        expires, the next visit redirects again.
+      </p>
+    </main>
+
+    <script type="module" src="strict.js"></script>
+  </body>
+</html>
