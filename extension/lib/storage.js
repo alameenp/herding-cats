@@ -43,6 +43,15 @@ const DEFAULT_SETTINGS = {
   // multi-person meeting-transcript items. Persisted as an array of
   // trimmed strings; empty array means "no aliases configured".
   userAliases: [],
+  // Strict mode — opt-in "nuclear" mode that redirects UNPRODUCTIVE
+  // pages (except is_essential ones) to the strict/strict.html
+  // "Stay on task" page. Cooldown lets the user override per-domain
+  // for 5 minutes; during that window nudges fire more frequently.
+  // Defaults below match the spec; surfaced via options.js so a power
+  // user can hand-edit them in chrome.storage if they want.
+  strictModeEnabled: false,
+  strictModeCooldownMs: 5 * 60 * 1000,
+  strictModeNudgeFrequencyMs: 90 * 1000,
 };
 
 // `name === ""` is the signal "not configured yet" — the API client uses
@@ -111,7 +120,21 @@ export class Storage {
       await this.setGoals(migrated);
       return migrated;
     }
-    return raw;
+    // Lazy-fill workingUrl=null on already-migrated goals so users with
+    // pre-strict-mode storage don't have a missing field. Idempotent —
+    // only persists when at least one goal needed the upgrade.
+    let needsBackfill = false;
+    const filled = raw.map((g) => {
+      if (g && typeof g === "object" && !("workingUrl" in g)) {
+        needsBackfill = true;
+        return { ...g, workingUrl: null };
+      }
+      return g;
+    });
+    if (needsBackfill) {
+      await this.setGoals(filled);
+    }
+    return filled;
   }
 
   // Filter for goals that should currently be sent to /predict:
@@ -280,8 +303,15 @@ export class Storage {
 
 // Build a fresh Goal object. Falls back to a string-derived id when
 // crypto.randomUUID isn't available (very old runtimes / some test envs).
-export function newGoal(text, { startDate = null, endDate = null, now = null } = {}) {
-  return _newGoal(text, now || new Date().toISOString(), { startDate, endDate });
+export function newGoal(
+  text,
+  { startDate = null, endDate = null, workingUrl = null, now = null } = {},
+) {
+  return _newGoal(text, now || new Date().toISOString(), {
+    startDate,
+    endDate,
+    workingUrl,
+  });
 }
 
 function _newGoal(text, isoNow, opts = {}) {
@@ -292,6 +322,10 @@ function _newGoal(text, isoNow, opts = {}) {
     endDate: opts.endDate || null,
     createdAt: isoNow,
     completedAt: null,
+    // Optional URL to where the user actually works on this goal.
+    // When strict-mode redirects to strict.html, the page can show
+    // these as "go here instead" links if set.
+    workingUrl: opts.workingUrl || null,
   };
 }
 

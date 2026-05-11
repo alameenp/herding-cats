@@ -146,6 +146,105 @@ export function cancelPendingTabUpdate(tabId) {
   pendingUpdates.delete(tabId);
 }
 
+// ---------------------------------------------------------------------------
+// Strict mode — opt-in "nuclear" redirect for UNPRODUCTIVE pages.
+// ---------------------------------------------------------------------------
+
+const STRICT_COOLDOWN_PREFIX = "strict_cooldown_";
+const STRICT_LAST_NUDGE_PREFIX = "strict_last_nudge_";
+
+function _hostnameOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+// Inspect the classification result + settings and decide whether to
+// hijack the tab. Returns { handled, action } so the caller can skip
+// its default fireNudge when strict mode took over. action is one of:
+//   * "noop"           — strict mode disabled, or result didn't trigger
+//   * "redirect"       — tab navigated to strict.html (return early)
+//   * "cooldown_nudge" — extra-frequency nudge fired during the window
+//   * "cooldown_skip"  — in cooldown but the per-domain frequency
+//                         throttle blocked the extra nudge (no-op)
+//
+// Exported so tests can drive it directly without standing up a full
+// chrome.* environment via the deps injection pattern.
+export async function maybeHandleStrictMode(
+  storage,
+  tabId,
+  tab,
+  result,
+  deps = {},
+) {
+  const settings = await storage.getSettings();
+  if (!settings.strictModeEnabled) return { handled: false, action: "noop" };
+  // Essential pages always win — the user is paying their bills, not
+  // doomscrolling. Only the LLM verdict's is_essential flag is checked
+  // here; the static essential filter short-circuited even earlier in
+  // handleTabUpdate, so by the time we reach this code path the page
+  // wasn't on the static list.
+  if (!result || result.classification !== "UNPRODUCTIVE") {
+    return { handled: false, action: "noop" };
+  }
+  if (result.is_essential) return { handled: false, action: "noop" };
+
+  const domain = _hostnameOf(tab.url);
+  if (!domain) return { handled: false, action: "noop" };
+  const now = (deps.now || Date.now)();
+  const cooldownExpiry = await storage.get(`${STRICT_COOLDOWN_PREFIX}${domain}`);
+
+  if (cooldownExpiry && Number(cooldownExpiry) > now) {
+    // In cooldown — the user already opted to keep browsing. Fire a
+    // higher-frequency nudge (still per-domain throttled, just on a
+    // 90 s window instead of 1 hr). Bypass fireNudge's default
+    // throttle via the new ignoreDomainThrottle flag.
+    const lastNudgeKey = `${STRICT_LAST_NUDGE_PREFIX}${domain}`;
+    const lastNudge = Number(await storage.get(lastNudgeKey)) || 0;
+    if (now - lastNudge <= settings.strictModeNudgeFrequencyMs) {
+      return { handled: true, action: "cooldown_skip" };
+    }
+    if (result.nudge) {
+      const nudgeDeps = { ...(deps.nudgeDeps || {}), ignoreDomainThrottle: true };
+      // Don't await — same rationale as the regular fireNudge call.
+      fireNudge(
+        storage,
+        { tabId, url: tab.url, title: tab.title || "", nudge: result.nudge },
+        nudgeDeps,
+      ).catch((err) => {
+        console.warn("[herding-cats] strict-mode cooldown nudge failed", err);
+      });
+    }
+    await storage.set(lastNudgeKey, now);
+    return { handled: true, action: "cooldown_nudge" };
+  }
+
+  // Outside cooldown → redirect the tab. The strict page reads ?return
+  // for the bounce-back URL and shows the user's active goals. Tests
+  // inject deps.tabsUpdate / deps.runtimeGetURL.
+  const tabsUpdate =
+    deps.tabsUpdate ||
+    (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.update
+      ? chrome.tabs.update.bind(chrome.tabs)
+      : null);
+  const runtimeGetURL =
+    deps.runtimeGetURL ||
+    (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getURL
+      ? chrome.runtime.getURL.bind(chrome.runtime)
+      : (path) => path);
+  if (!tabsUpdate) return { handled: false, action: "noop" };
+  const target = `${runtimeGetURL("strict/strict.html")}?return=${encodeURIComponent(tab.url)}`;
+  try {
+    await tabsUpdate(tabId, { url: target });
+  } catch (err) {
+    console.warn("[herding-cats] strict-mode redirect failed", err);
+    return { handled: false, action: "noop" };
+  }
+  return { handled: true, action: "redirect" };
+}
+
 // End the current focus session (if any) and fire the celebration / break
 // notifications if this end-of-session crossed the relevant threshold.
 // Exported so the test suite can drive it directly without a chrome.* env.
@@ -524,11 +623,29 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
     await endSessionAndCheckThresholds(storage, deps);
     startSession(tabId, result.classification, result.matched_goal, deps);
 
+    // Strict mode wins over the default nudge path when active. Returns
+    // `handled: true` if it took action (either redirected the tab or
+    // fired a cooldown-frequency nudge); we then skip the regular
+    // fireNudge below because either (a) the user is being redirected
+    // anyway or (b) a nudge already went out from the cooldown branch.
+    const strict = await maybeHandleStrictMode(
+      storage,
+      tabId,
+      tab,
+      result,
+      deps,
+    );
+
     // Fire the nudge if the LLM produced one. Internal checks (null
     // nudge, throttle, essentiality) live inside fireNudge so this call
     // site stays a one-liner. Don't await — the 5 s delay would block
     // the next navigation handler; let it run in the background.
-    if (result && result.classification === "UNPRODUCTIVE" && result.nudge) {
+    if (
+      !strict.handled &&
+      result &&
+      result.classification === "UNPRODUCTIVE" &&
+      result.nudge
+    ) {
       fireNudge(storage, {
         tabId,
         url: tab.url,

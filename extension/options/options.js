@@ -133,7 +133,21 @@ function _renderGoalRow(storage, goal) {
     await renderGoals(storage);
   });
 
-  li.append(cb, text, dates, del);
+  // Optional working URL — strict mode shows this as "go here instead"
+  // when it redirects. Lives on its own line under the main row to
+  // keep the primary fields scannable; spans the full grid via
+  // grid-column: 1 / -1 in the CSS.
+  const working = document.createElement("input");
+  working.type = "url";
+  working.className = "goal-working-url";
+  working.value = goal.workingUrl || "";
+  working.placeholder = "Optional working URL (suggested when strict mode redirects)";
+  working.addEventListener("change", async () => {
+    const v = working.value.trim();
+    await storage.updateGoal(goal.id, { workingUrl: v || null });
+  });
+
+  li.append(cb, text, dates, del, working);
   return li;
 }
 
@@ -229,6 +243,8 @@ async function renderSettings(storage) {
   // Aliases are stored as a string[] but rendered as a comma-separated
   // input so the user doesn't have to think about array syntax.
   document.getElementById("userAliases").value = (s.userAliases || []).join(", ");
+
+  document.getElementById("strictModeEnabled").checked = Boolean(s.strictModeEnabled);
 
   const profile = await storage.getProfile();
   document.getElementById("profileName").value = profile.name || "";
@@ -612,6 +628,7 @@ async function main() {
         nudgeAudioEnabled: document.getElementById("nudgeAudioEnabled")
           .checked,
         userAliases: aliases,
+        strictModeEnabled: document.getElementById("strictModeEnabled").checked,
       });
       await storage.setProfile({
         name: document.getElementById("profileName").value,

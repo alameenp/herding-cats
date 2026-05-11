@@ -330,6 +330,30 @@ button.primary:hover { background: var(--brand-accent-strong); border-color: var
   margin-top: 4px;
 }
 
+/* Optional working URL — second visual row inside the goal item. */
+.goal-working-url {
+  grid-column: 2 / -1;
+  font-size: 12px;
+  padding: 4px 8px;
+  margin-top: 4px;
+  background: var(--brand-bg);
+  border: 1px dashed var(--brand-border);
+}
+.goal-working-url:focus {
+  border-style: solid;
+  outline: none;
+  border-color: var(--brand-accent);
+}
+
+/* Strict-mode warning subtitle below the toggle — sage-warn-tinted box. */
+.strict-warning {
+  background: var(--brand-accent-soft);
+  border-left: 3px solid var(--brand-warn);
+  padding: 8px 12px;
+  border-radius: 4px;
+  margin: 8px 0 0;
+}
+
 /* Extract-from-notes — two collapsible groups. */
 .extract-group {
   margin: 8px 0;
