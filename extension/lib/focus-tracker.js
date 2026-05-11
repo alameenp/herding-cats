@@ -16,7 +16,14 @@
 // rollover is implicit (different key, no cron needed):
 //
 //   focus_log_2026-05-10        →  { "Finish ARIMA midterm": 27.4, ... }
+//   time_log_2026-05-10         →  { productive: 27.4, neutral: 8, unproductive: 12, essential: 4 }
 //   notification_log_2026-05-10 →  { celebration_<goalHash>: true, break_<goalHash>: true }
+//
+// `focus_log_<date>` is per-goal PRODUCTIVE minutes only — drives the
+// celebration / break thresholds. `time_log_<date>` is per-category
+// minutes for ALL classifications and powers the dashboard pie + bar
+// charts. Both are accumulated by endSession off the same timer so they
+// can never disagree on total tracked minutes.
 //
 // Threshold-crossing detection lives at the call site (service_worker), but
 // the once-per-day dedupe helpers live here so the storage shape stays in
@@ -55,8 +62,30 @@ export function focusLogKey(dateKey) {
   return `focus_log_${dateKey}`;
 }
 
+export function timeLogKey(dateKey) {
+  return `time_log_${dateKey}`;
+}
+
 export function notificationLogKey(dateKey) {
   return `notification_log_${dateKey}`;
+}
+
+// Map a classification verdict to the time_log bucket it belongs in.
+// Unknown verdicts fall through to "neutral" so a server-side change
+// (new classification label) won't drop minutes on the floor — they
+// just land in the catch-all bucket until the client is updated.
+export function categoryForClassification(classification) {
+  switch (classification) {
+    case "PRODUCTIVE":
+      return "productive";
+    case "UNPRODUCTIVE":
+      return "unproductive";
+    case "ESSENTIAL":
+      return "essential";
+    case "NEUTRAL":
+    default:
+      return "neutral";
+  }
 }
 
 // Stable per-goal id used to key the dedupe entries. btoa is a global
@@ -113,11 +142,23 @@ export async function endSession(storage, deps = {}) {
 
   const now = (deps.now || Date.now)();
   const minutes = Math.max(0, (now - session.startedAt) / 60_000);
+  const dateKey = todayKey(now);
+
+  // time_log_<date> tracks minutes per category for ALL classifications —
+  // powers the dashboard pie + bar charts. Even zero-minute sessions
+  // skip the write (no point persisting the same number).
+  if (minutes > 0) {
+    const tKey = timeLogKey(dateKey);
+    const tLog = (await storage.get(tKey)) || {};
+    const bucket = categoryForClassification(session.classification);
+    tLog[bucket] = Number(tLog[bucket] || 0) + minutes;
+    await storage.set(tKey, tLog);
+  }
+
   if (session.classification !== "PRODUCTIVE" || !session.matchedGoal) {
     return { goal: null, minutes: 0 };
   }
 
-  const dateKey = todayKey(now);
   const key = focusLogKey(dateKey);
   const log = (await storage.get(key)) || {};
   const before = Number(log[session.matchedGoal] || 0);

@@ -6,6 +6,7 @@ import {
 } from "../lib/config.js";
 import {
   _resetForTests,
+  categoryForClassification,
   endSession,
   focusLogKey,
   getActiveSession,
@@ -15,6 +16,7 @@ import {
   maybeFireCelebration,
   notificationLogKey,
   startSession,
+  timeLogKey,
   todayKey,
 } from "../lib/focus-tracker.js";
 import { Storage } from "../lib/storage.js";
@@ -134,6 +136,54 @@ describe("startSession / endSession", () => {
     });
     expect(ended.before).toBeCloseTo(10, 5);
     expect(ended.after).toBeCloseTo(25, 5);
+  });
+});
+
+describe("time_log_<date> writes (drives the dashboard pie + bar)", () => {
+  let storage;
+  beforeEach(() => {
+    _resetForTests();
+    storage = new Storage(fakeChromeStorage());
+  });
+  afterEach(() => {
+    _resetForTests();
+  });
+
+  it("PRODUCTIVE session writes both focus_log and time_log under productive", async () => {
+    startSession(1, "PRODUCTIVE", "Finish midterm", { now: () => T_MAY_10_NOON });
+    await endSession(storage, { now: () => T_MAY_10_NOON + 8 * ONE_MINUTE });
+
+    const tlog = await storage.get(timeLogKey("2026-05-10"));
+    expect(tlog.productive).toBeCloseTo(8, 5);
+    expect(tlog.unproductive || 0).toBe(0);
+  });
+
+  it("UNPRODUCTIVE / NEUTRAL / ESSENTIAL still bump time_log even though focus_log stays empty", async () => {
+    const cases = [
+      ["UNPRODUCTIVE", "unproductive"],
+      ["NEUTRAL", "neutral"],
+      ["ESSENTIAL", "essential"],
+    ];
+    for (const [cls, bucket] of cases) {
+      startSession(1, cls, null, { now: () => T_MAY_10_NOON });
+      await endSession(storage, { now: () => T_MAY_10_NOON + 3 * ONE_MINUTE });
+      const tlog = await storage.get(timeLogKey("2026-05-10"));
+      expect(tlog[bucket]).toBeGreaterThan(0);
+    }
+    // focus_log only ever holds PRODUCTIVE+matched_goal credit.
+    const flog = await storage.get(focusLogKey("2026-05-10"));
+    expect(flog).toBeNull();
+  });
+
+  it("categoryForClassification maps known + unknown verdicts safely", () => {
+    expect(categoryForClassification("PRODUCTIVE")).toBe("productive");
+    expect(categoryForClassification("UNPRODUCTIVE")).toBe("unproductive");
+    expect(categoryForClassification("ESSENTIAL")).toBe("essential");
+    expect(categoryForClassification("NEUTRAL")).toBe("neutral");
+    // Unknown verdicts default to neutral so minutes don't get dropped
+    // if the backend ships a new label before the client knows about it.
+    expect(categoryForClassification("MYSTERY")).toBe("neutral");
+    expect(categoryForClassification(null)).toBe("neutral");
   });
 });
 

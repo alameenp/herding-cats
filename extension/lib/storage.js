@@ -5,7 +5,11 @@
 // MV3 chrome.storage.local methods return promises natively when called
 // without a callback, so no manual promisification is needed.
 
-import { MAX_STORED_EVENTS } from "./config.js";
+import {
+  AUTO_SUMMARY_DEFAULT_TIME,
+  MAX_STORED_EVENTS,
+  SUMMARY_QUOTA_PER_DAY,
+} from "./config.js";
 
 export const KEYS = {
   EVENTS: "events",
@@ -52,7 +56,29 @@ const DEFAULT_SETTINGS = {
   strictModeEnabled: false,
   strictModeCooldownMs: 5 * 60 * 1000,
   strictModeNudgeFrequencyMs: 90 * 1000,
+  // HH:MM (local) the auto-summary alarm fires at if the user hasn't
+  // manually clicked "Summarize my day" by then. Empty string means
+  // "use the compile-time default" (AUTO_SUMMARY_DEFAULT_TIME).
+  autoSummaryTime: "",
 };
+
+// Storage key prefix for the per-day manual/auto summary quota record.
+// Shape: { used: int, manual: int, auto: int } — see getSummaryQuota.
+const SUMMARY_QUOTA_PREFIX = "summary_quota_";
+
+export function summaryQuotaKey(dateKey) {
+  return `${SUMMARY_QUOTA_PREFIX}${dateKey}`;
+}
+
+// Local-time YYYY-MM-DD. Duplicated from focus-tracker.todayKey to avoid
+// a circular import (storage.js is imported by focus-tracker.js).
+function _dateKeyOf(timestamp) {
+  const d = new Date(timestamp);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 // `name === ""` is the signal "not configured yet" — the API client uses
 // it to omit the user_profile block from the request, so the backend
@@ -268,6 +294,49 @@ export class Storage {
       // The fake storage in tests may not implement remove.
       await this.impl.set({ [key]: undefined });
     }
+  }
+
+  // ------------------------------------------------------------------ //
+  // Per-day summary quota — counts manual vs auto invocations of /summary
+  // separately so the auto-fire fallback can use its own slot without
+  // burning a manual click. SUMMARY_QUOTA_PER_DAY caps manual; auto is
+  // implicitly capped at 1/day by the alarm scheduler.
+  // ------------------------------------------------------------------ //
+
+  async getSummaryQuota(deps = {}) {
+    const dateKey = _dateKeyOf((deps.now || Date.now)());
+    const raw = (await this.get(summaryQuotaKey(dateKey), {})) || {};
+    return {
+      used: Number(raw.used) || 0,
+      manual: Number(raw.manual) || 0,
+      auto: Number(raw.auto) || 0,
+    };
+  }
+
+  // Increment today's quota. `source` is "manual" or "auto"; unknown
+  // sources still bump `used` but no per-source counter, which keeps
+  // the data well-formed if a future caller forgets the source.
+  async incrementSummaryQuota(source, deps = {}) {
+    const dateKey = _dateKeyOf((deps.now || Date.now)());
+    const cur = await this.getSummaryQuota(deps);
+    cur.used += 1;
+    if (source === "manual") cur.manual += 1;
+    else if (source === "auto") cur.auto += 1;
+    await this.set(summaryQuotaKey(dateKey), cur);
+    return cur;
+  }
+
+  async canManuallySummarize(deps = {}) {
+    const q = await this.getSummaryQuota(deps);
+    return q.manual < SUMMARY_QUOTA_PER_DAY;
+  }
+
+  // Resolve the user's preferred auto-summary time, falling back to
+  // AUTO_SUMMARY_DEFAULT_TIME when unset. Returns "HH:MM".
+  async getAutoSummaryTime() {
+    const s = await this.getSettings();
+    const raw = (s.autoSummaryTime || "").trim();
+    return /^\d{2}:\d{2}$/.test(raw) ? raw : AUTO_SUMMARY_DEFAULT_TIME;
   }
 
   async getProfile() {

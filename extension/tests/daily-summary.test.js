@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   nextEightPm,
+  nextSummaryTime,
   runDailySummary,
 } from "../service_worker.js";
 import { Storage } from "../lib/storage.js";
@@ -62,6 +63,30 @@ describe("nextEightPm", () => {
     // Implementation uses target <= now → exactly-at-8 means we wait 24h
     // rather than firing 0ms later.
     expect(target.getDate()).toBe(now.getDate() + 1);
+  });
+});
+
+describe("nextSummaryTime", () => {
+  it("honors a custom HH:MM and rolls to tomorrow when already past", () => {
+    const now = new Date("2026-05-10T07:00:00");
+    const t = new Date(nextSummaryTime(now, "06:30"));
+    // 06:30 already passed today → tomorrow at 06:30.
+    expect(t.getHours()).toBe(6);
+    expect(t.getMinutes()).toBe(30);
+    expect(t.getDate()).toBe(now.getDate() + 1);
+  });
+
+  it("falls back to the default 20:00 when given a malformed string", () => {
+    const now = new Date("2026-05-10T14:00:00");
+    const t = new Date(nextSummaryTime(now, "garbage"));
+    expect(t.getHours()).toBe(20);
+    expect(t.getMinutes()).toBe(0);
+    expect(t.getDate()).toBe(now.getDate());
+  });
+
+  it("nextEightPm delegates to nextSummaryTime(\"20:00\") and stays back-compatible", () => {
+    const now = new Date("2026-05-10T14:00:00");
+    expect(nextEightPm(now)).toBe(nextSummaryTime(now, "20:00"));
   });
 });
 
