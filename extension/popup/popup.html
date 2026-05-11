@@ -7,8 +7,9 @@
     <!--
       Vanilla CSS instead of Tailwind CDN. MV3's content_security_policy
       forbids loading remote scripts into extension pages, so the Tailwind
-      Play CDN won't work here. The styles below match the design system:
-      cream #FAF8F4, sage #7A9B7A, system font, flat surfaces.
+      Play CDN won't work here. The styles below pull from the brand
+      palette (purple/lavender on white) defined as CSS variables in
+      extension/styles/brand.css — never put hex codes in popup.css.
     -->
     <link rel="stylesheet" href="popup.css" />
   </head>

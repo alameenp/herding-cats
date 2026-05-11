@@ -1,7 +1,26 @@
 /* In-page nudge banner styles. Loaded into the page via
  * chrome.scripting.insertCSS so it bypasses any inline-style CSP the
  * page enforces. All selectors are namespaced under #herding-cats-nudge
- * so we don't fight the host page's stylesheet. */
+ * so we don't fight the host page's stylesheet.
+ *
+ * Why these tokens are duplicated from extension/styles/brand.css:
+ * insertCSS injects into the host page's context, so any @import in
+ * this file would resolve relative to the page (not the extension
+ * package) and would 404. Defining the tokens scoped to
+ * #herding-cats-nudge — instead of :root — also avoids leaking them
+ * into the host page's :root and clobbering anything the page itself
+ * defines. Keep the values in sync with brand.css if either changes. */
+
+#herding-cats-nudge {
+  --brand-bg: #FFFFFF;
+  --brand-surface: #F0F0FB;
+  --brand-border: #E5E5F2;
+  --brand-accent: #5C5C99;
+  --brand-accent-strong: #292966;
+  --brand-text: #1F1F3D;
+  --brand-text-muted: #6B6B8A;
+  --brand-warn: #B85C5C;
+}
 
 #herding-cats-nudge,
 #herding-cats-nudge * {
@@ -22,10 +41,12 @@
   transform: translate(-50%, -150%);
   z-index: 2147483647; /* max z-index — beat any modal the host page has */
   width: min(560px, calc(100vw - 32px));
-  background: #faf8f4;
-  color: #2c2a26;
-  border: 1px solid #e3ddd0;
+  background: var(--brand-bg);
+  color: var(--brand-text);
+  border: 1px solid var(--brand-border);
   border-radius: 12px;
+  /* Drop shadow uses raw rgba — there's no brand token for shadow alpha
+   * and we don't want to invent one for a single use. */
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
   padding: 16px 18px;
   transition: transform 240ms cubic-bezier(0.2, 0, 0.2, 1);
@@ -48,8 +69,8 @@
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: white;
-  background: #b8704a;
+  color: var(--brand-bg);
+  background: var(--brand-warn);
   border-radius: 8px;
   text-transform: uppercase;
 }
@@ -74,9 +95,9 @@
 
 #herding-cats-nudge .hc-btn {
   appearance: none;
-  border: 1px solid #e3ddd0;
-  background: #f3efe7;
-  color: #2c2a26;
+  border: 1px solid var(--brand-border);
+  background: var(--brand-surface);
+  color: var(--brand-text);
   padding: 6px 12px;
   border-radius: 6px;
   font-size: 12px;
@@ -85,25 +106,25 @@
 }
 
 #herding-cats-nudge .hc-btn:hover {
-  background: #e3ddd0;
+  background: var(--brand-border);
 }
 
 #herding-cats-nudge .hc-btn-primary {
-  background: #7A9B7A;
-  color: white;
-  border-color: #7A9B7A;
+  background: var(--brand-accent);
+  color: var(--brand-bg);
+  border-color: var(--brand-accent);
 }
 
 #herding-cats-nudge .hc-btn-primary:hover {
-  background: #5d7a5d;
-  border-color: #5d7a5d;
+  background: var(--brand-accent-strong);
+  border-color: var(--brand-accent-strong);
 }
 
 #herding-cats-nudge .hc-close {
   flex-shrink: 0;
   background: transparent;
   border: 0;
-  color: #7a766e;
+  color: var(--brand-text-muted);
   font-size: 18px;
   line-height: 1;
   padding: 0 4px;
@@ -111,30 +132,12 @@
 }
 
 #herding-cats-nudge .hc-close:hover {
-  color: #2c2a26;
+  color: var(--brand-text);
 }
 
-@media (prefers-color-scheme: dark) {
-  #herding-cats-nudge {
-    background: #2a2926;
-    color: #f3efe7;
-    border-color: #4a463f;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
-  }
-  #herding-cats-nudge .hc-btn {
-    background: #3a3833;
-    color: #f3efe7;
-    border-color: #4a463f;
-  }
-  #herding-cats-nudge .hc-btn:hover {
-    background: #4a463f;
-  }
-  #herding-cats-nudge .hc-btn-primary {
-    background: #7A9B7A;
-    color: white;
-    border-color: #7A9B7A;
-  }
-  #herding-cats-nudge .hc-close {
-    color: #aaa49a;
-  }
-}
+/* Note: dropped the previous @media (prefers-color-scheme: dark) block.
+ * The brand spec gives one palette; inventing dark equivalents would
+ * put non-spec hex codes in this file and break the
+ * "brand.css is the only place hex codes live" invariant. The light
+ * banner renders on dark systems too — visible but light-themed.
+ * Adding a proper dark palette is a follow-up PR. */

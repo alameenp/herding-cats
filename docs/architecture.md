@@ -161,8 +161,10 @@ extension/
     storage.js           chrome.storage.local wrapper. Caps the events
                          array at 200 entries (oldest evicted) so the
                          recent_events sent to /predict stays bounded.
-  popup/                 360px popup, vanilla CSS, design-system colours
-                         (cream + sage). Reactive to storage changes.
+  popup/                 360px popup, vanilla CSS pulling from the brand
+                         palette (purple/lavender on white) defined in
+                         extension/styles/brand.css. Reactive to storage
+                         changes.
   options/               Goals (textarea), backend URL + BYO key, recent
                          activity list. Tab routing via ?tab=... so the
                          popup links can deep-link to a section.

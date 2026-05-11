@@ -1,0 +1,30 @@
+/* Herding Cats brand palette — purple/lavender, single source of truth.
+ *
+ * Every color hex code in the extension lives here. popup.css and
+ * options.css @import this file; nudge_banner.css can't @import (it's
+ * injected into arbitrary host pages where relative URLs don't resolve
+ * to the extension package), so it redefines the same tokens scoped to
+ * #herding-cats-nudge as a deliberate physical duplicate — keep the
+ * values in sync if either changes.
+ *
+ * The 8 brand tokens are fixed. The 2 supplementary tokens
+ * (--brand-warn, --brand-accent-soft) cover use-cases the brand spec
+ * didn't address but the apps need:
+ *   - --brand-warn        : "bad" status text in the options page
+ *   - --brand-accent-soft : 12% accent overlay used by the daily-summary
+ *                            "Tomorrow" callout (was sage @ 12% before).
+ */
+:root {
+  --brand-bg: #FFFFFF;
+  --brand-surface: #F0F0FB;
+  --brand-border: #E5E5F2;
+  --brand-accent: #5C5C99;
+  --brand-accent-strong: #292966;
+  --brand-text: #1F1F3D;
+  --brand-text-muted: #6B6B8A;
+  --brand-accent-light: #CCCCFF;
+
+  /* Supplementary — see comment block above. */
+  --brand-warn: #B85C5C;
+  --brand-accent-soft: rgba(92, 92, 153, 0.12);
+}

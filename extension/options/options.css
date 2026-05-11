@@ -1,21 +1,13 @@
-:root {
-  --bg: #faf8f4;
-  --surface: #f3efe7;
-  --text: #2c2a26;
-  --muted: #7a766e;
-  --sage: #7a9b7a;
-  --sage-dark: #5d7a5d;
-  --warn: #b8704a;
-  --good: #5d7a5d;
-  --border: #e3ddd0;
-}
+/* Brand tokens are the single source of truth — see ../styles/brand.css.
+ * Never put a hex code in this file. */
+@import url("../styles/brand.css");
 
 * { box-sizing: border-box; }
 
 body {
   margin: 0;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--brand-bg);
+  color: var(--brand-text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
     sans-serif;
   font-size: 14px;
@@ -30,15 +22,17 @@ main {
 h1 {
   font-size: 22px;
   margin: 0 0 24px;
+  color: var(--brand-accent-strong);
 }
 h2 {
   font-size: 16px;
   margin: 0 0 12px;
+  color: var(--brand-accent-strong);
 }
 
 .tabs {
   display: flex;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--brand-border);
   margin-bottom: 24px;
 }
 .tab {
@@ -47,12 +41,12 @@ h2 {
   padding: 12px 16px;
   font-size: 13px;
   cursor: pointer;
-  color: var(--muted);
+  color: var(--brand-text-muted);
   border-bottom: 2px solid transparent;
 }
 .tab[aria-selected="true"] {
-  color: var(--text);
-  border-bottom-color: var(--sage);
+  color: var(--brand-text);
+  border-bottom-color: var(--brand-accent);
 }
 
 .panel { display: block; }
@@ -62,7 +56,7 @@ label {
   font-size: 12px;
   font-weight: 500;
   margin: 16px 0 6px;
-  color: var(--text);
+  color: var(--brand-text);
 }
 
 input[type="url"],
@@ -71,33 +65,33 @@ input[type="text"],
 textarea {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--brand-border);
   border-radius: 4px;
-  background: white;
+  background: var(--brand-bg);
   font-family: inherit;
   font-size: 13px;
-  color: var(--text);
+  color: var(--brand-text);
 }
 
 textarea { resize: vertical; min-height: 120px; }
 
 button {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
+  background: var(--brand-surface);
+  color: var(--brand-text);
+  border: 1px solid var(--brand-border);
   border-radius: 4px;
   padding: 8px 14px;
   font-size: 13px;
   cursor: pointer;
 }
-button:hover { background: var(--border); }
+button:hover { background: var(--brand-border); }
 
 button.primary {
-  background: var(--sage);
-  color: white;
-  border-color: var(--sage);
+  background: var(--brand-accent);
+  color: var(--brand-bg);
+  border-color: var(--brand-accent);
 }
-button.primary:hover { background: var(--sage-dark); border-color: var(--sage-dark); }
+button.primary:hover { background: var(--brand-accent-strong); border-color: var(--brand-accent-strong); }
 
 .row {
   display: flex;
@@ -107,7 +101,7 @@ button.primary:hover { background: var(--sage-dark); border-color: var(--sage-da
 }
 
 .tone-group {
-  border: 1px solid var(--border);
+  border: 1px solid var(--brand-border);
   border-radius: 4px;
   padding: 8px 12px;
   margin: 0 0 16px;
@@ -137,10 +131,10 @@ button.primary:hover { background: var(--sage-dark); border-color: var(--sage-da
 
 .suggestions {
   margin-top: 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--brand-border);
   border-radius: 4px;
   padding: 12px;
-  background: white;
+  background: var(--brand-bg);
 }
 
 .suggestions ul {
@@ -163,26 +157,28 @@ button.primary:hover { background: var(--sage-dark); border-color: var(--sage-da
   font-size: 13px;
 }
 
-.status { font-size: 12px; color: var(--muted); }
-.status.good { color: var(--good); }
-.status.bad { color: var(--warn); }
+.status { font-size: 12px; color: var(--brand-text-muted); }
+/* "good" carries no green in this palette — use the strong accent so a
+ * successful save still reads as emphatic vs the muted default. */
+.status.good { color: var(--brand-accent-strong); }
+.status.bad { color: var(--brand-warn); }
 
-.muted { color: var(--muted); }
+.muted { color: var(--brand-text-muted); }
 .small { font-size: 12px; }
 
 .events {
   list-style: none;
   padding: 0;
   margin: 0 0 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--brand-border);
   border-radius: 4px;
-  background: white;
+  background: var(--brand-bg);
   max-height: 360px;
   overflow-y: auto;
 }
 .events li {
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--brand-border);
   font-size: 13px;
 }
 .events li:last-child { border-bottom: 0; }
@@ -192,10 +188,10 @@ button.primary:hover { background: var(--sage-dark); border-color: var(--sage-da
   letter-spacing: 0.04em;
   margin-right: 8px;
 }
-.events .cls[data-cls="PRODUCTIVE"] { color: var(--sage-dark); }
-.events .cls[data-cls="NEUTRAL"] { color: var(--muted); }
-.events .cls[data-cls="OFF-TRACK"] { color: var(--warn); }
-.events .url { color: var(--muted); }
+.events .cls[data-cls="PRODUCTIVE"] { color: var(--brand-accent-strong); }
+.events .cls[data-cls="NEUTRAL"] { color: var(--brand-text-muted); }
+.events .cls[data-cls="OFF-TRACK"] { color: var(--brand-warn); }
+.events .url { color: var(--brand-text-muted); }
 
 /* Daily summary block — sits above the recent-activity list. */
 .daily-summary { margin-bottom: 24px; }
@@ -215,8 +211,8 @@ button.primary:hover { background: var(--sage-dark); border-color: var(--sage-da
   padding: 2px 0;
 }
 .summary-tomorrow {
-  background: rgba(122, 155, 122, 0.12); /* sage @ 12% */
-  border-left: 3px solid var(--sage);
+  background: var(--brand-accent-soft);
+  border-left: 3px solid var(--brand-accent);
   padding: 10px 12px;
   border-radius: 4px;
   font-size: 13px;
@@ -224,6 +220,6 @@ button.primary:hover { background: var(--sage-dark); border-color: var(--sage-da
 }
 .summary-tomorrow::before {
   content: "Tomorrow: ";
-  color: var(--sage-dark);
+  color: var(--brand-accent-strong);
   font-weight: 600;
 }
