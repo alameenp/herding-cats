@@ -203,7 +203,18 @@ const FAKE_RESULT = {
 async function _seedStorage() {
   const storage = new Storage(fakeChromeStorage());
   await storage.setEnabled(true);
-  await storage.setGoals(["finish midterm"]);
+  // New goal-object shape (PR: goals-with-dates). No date constraints
+  // here so getActiveGoals() returns this goal on any "today".
+  await storage.setGoals([
+    {
+      id: "g1",
+      text: "finish midterm",
+      startDate: null,
+      endDate: null,
+      createdAt: "2026-05-01T00:00:00Z",
+      completedAt: null,
+    },
+  ]);
   return storage;
 }
 
@@ -294,6 +305,72 @@ describe("handleTabUpdate caching", () => {
       title: "x",
     }, { storage, api });
     expect(api.predict).not.toHaveBeenCalled();
+  });
+
+  // ------------------------------------------------------------------ //
+  // Active-goals filter: completed goals + goals outside their date
+  // window must NOT be sent to /predict (and an empty active-set
+  // skips the call entirely).
+  // ------------------------------------------------------------------ //
+
+  it("future startDate excludes the goal — empty active list skips /predict", async () => {
+    const storage = new Storage(fakeChromeStorage());
+    await storage.setEnabled(true);
+    await storage.setGoals([
+      {
+        id: "g1",
+        text: "tomorrow's goal",
+        startDate: "2099-01-01",
+        endDate: null,
+        createdAt: "2026-05-01T00:00:00Z",
+        completedAt: null,
+      },
+    ]);
+    const api = { predict: vi.fn() };
+    await handleTabUpdate(
+      1,
+      { url: "https://example.com/", title: "x" },
+      { storage, api, today: "2026-05-12" },
+    );
+    expect(api.predict).not.toHaveBeenCalled();
+  });
+
+  it("completing a goal mid-day removes it from the next /predict body", async () => {
+    const storage = await _seedStorage();
+    // Add a second goal so the active list isn't emptied when we
+    // complete the first — we want to assert the body shape, not the
+    // skip path.
+    const goals = await storage.getGoals();
+    goals.push({
+      id: "g2",
+      text: "still active",
+      startDate: null,
+      endDate: null,
+      createdAt: "2026-05-01T00:00:00Z",
+      completedAt: null,
+    });
+    await storage.setGoals(goals);
+
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_RESULT) };
+    await handleTabUpdate(
+      1,
+      { url: "https://example.com/a", title: "A" },
+      { storage, api },
+    );
+    expect(api.predict.mock.calls[0][0].goals).toEqual([
+      "finish midterm",
+      "still active",
+    ]);
+
+    // User checks one off mid-day. Next classification (different URL
+    // so the cache doesn't short-circuit) excludes it.
+    await storage.markGoalCompleted("g1");
+    await handleTabUpdate(
+      2,
+      { url: "https://example.com/b", title: "B" },
+      { storage, api },
+    );
+    expect(api.predict.mock.calls[1][0].goals).toEqual(["still active"]);
   });
 });
 

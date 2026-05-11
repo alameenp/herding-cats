@@ -81,17 +81,97 @@ export class Storage {
     return events.length;
   }
 
+  // ------------------------------------------------------------------ //
+  // Goals — Goal[] object shape:
+  //   { id, text, startDate, endDate, createdAt, completedAt }
+  //
+  // Reads auto-migrate the legacy string[] format on first encounter
+  // and persist the migrated shape so subsequent reads are clean.
+  // Writes are strict — strings will be rejected so call sites stay
+  // honest about what they're persisting.
+  // ------------------------------------------------------------------ //
+
   async getGoals() {
-    return await this.get(KEYS.GOALS, []);
+    const raw = await this.get(KEYS.GOALS, []);
+    if (!Array.isArray(raw)) return [];
+    if (raw.length === 0) return [];
+    // If the first element is a string, the whole array is legacy
+    // format. Migrate, persist, and return the new shape.
+    if (typeof raw[0] === "string") {
+      const now = new Date().toISOString();
+      const migrated = raw.map((text) => _newGoal(String(text || "").trim(), now));
+      // setGoals also wipes the classification cache. That's fine: a
+      // shape migration logically counts as "the goals just changed",
+      // and the user won't see stale classifications.
+      await this.setGoals(migrated);
+      return migrated;
+    }
+    return raw;
   }
 
+  // Filter for goals that should currently be sent to /predict:
+  // not completed AND today is within [startDate, endDate].
+  // `today` is overridable for tests via deps.today (YYYY-MM-DD string).
+  async getActiveGoals(deps = {}) {
+    const today =
+      deps.today || new Date().toISOString().slice(0, 10);
+    const goals = await this.getGoals();
+    return goals.filter((g) => _isActive(g, today));
+  }
+
+  // Strict — every goal must have at least an id (string) and text
+  // (non-empty string). Anything else is a programmer error worth
+  // surfacing loudly rather than silently corrupting storage.
   async setGoals(goals) {
-    await this.set(KEYS.GOALS, Array.isArray(goals) ? goals : []);
+    if (!Array.isArray(goals)) {
+      throw new Error("setGoals: expected an array");
+    }
+    for (let i = 0; i < goals.length; i++) {
+      const g = goals[i];
+      if (!g || typeof g !== "object") {
+        throw new Error(`setGoals: goals[${i}] is not an object`);
+      }
+      if (typeof g.id !== "string" || g.id.length === 0) {
+        throw new Error(`setGoals: goals[${i}].id must be a non-empty string`);
+      }
+      if (typeof g.text !== "string" || g.text.trim().length === 0) {
+        throw new Error(`setGoals: goals[${i}].text must be a non-empty string`);
+      }
+    }
+    await this.set(KEYS.GOALS, goals);
     // Cached classifications were made against the *previous* goals
     // list — the same URL may now produce a different verdict. Wipe so
     // the next visit re-classifies. We accept the cost: the user just
     // explicitly asked for goal changes to take effect.
     await this.set(KEYS.CACHE, {});
+  }
+
+  async markGoalCompleted(goalId) {
+    return this.updateGoal(goalId, { completedAt: new Date().toISOString() });
+  }
+
+  async markGoalActive(goalId) {
+    return this.updateGoal(goalId, { completedAt: null });
+  }
+
+  async deleteGoal(goalId) {
+    const goals = await this.getGoals();
+    const next = goals.filter((g) => g.id !== goalId);
+    await this.setGoals(next);
+    return next;
+  }
+
+  // Merge `partial` into the matching goal. Unknown fields pass through
+  // — we don't enforce a schema here beyond what setGoals checks. Passing
+  // an unknown id is a no-op (returns the unchanged goals array) so
+  // double-clicks on a delete-then-edit don't throw.
+  async updateGoal(goalId, partial) {
+    const goals = await this.getGoals();
+    const next = goals.map((g) =>
+      g.id === goalId ? { ...g, ...partial } : g,
+    );
+    await this.setGoals(next);
+    return next;
   }
 
   async getSettings() {
@@ -186,4 +266,53 @@ export class Storage {
     await this.set(KEYS.PROFILE, merged);
     return merged;
   }
+}
+
+// ---------------------------------------------------------------------- //
+// Goal helpers — exported so the options page can build new goals via
+// the same factory the migration uses (consistent shape, no drift).
+// ---------------------------------------------------------------------- //
+
+// Build a fresh Goal object. Falls back to a string-derived id when
+// crypto.randomUUID isn't available (very old runtimes / some test envs).
+export function newGoal(text, { startDate = null, endDate = null, now = null } = {}) {
+  return _newGoal(text, now || new Date().toISOString(), { startDate, endDate });
+}
+
+function _newGoal(text, isoNow, opts = {}) {
+  return {
+    id: _uuid(),
+    text: String(text || "").trim(),
+    startDate: opts.startDate || null,
+    endDate: opts.endDate || null,
+    createdAt: isoNow,
+    completedAt: null,
+  };
+}
+
+function _uuid() {
+  // crypto.randomUUID is available in Chrome service workers (MV3) and
+  // in Node 19+ where vitest runs. Fall back to a Math.random-based
+  // string so we don't crash in unusual test runtimes.
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  // Not RFC4122-compliant, just unique enough for storage keys.
+  return `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// Goal is "active today" iff it isn't completed and today falls inside
+// its date window. Empty start = "active from creation"; empty end =
+// "open-ended". Comparison is lexicographic on YYYY-MM-DD strings —
+// works because ISO dates sort the same as calendar dates.
+export function isActiveGoal(goal, today) {
+  return _isActive(goal, today);
+}
+
+function _isActive(g, today) {
+  if (!g || typeof g !== "object") return false;
+  if (g.completedAt) return false;
+  if (g.startDate && today < g.startDate) return false;
+  if (g.endDate && today > g.endDate) return false;
+  return true;
 }
