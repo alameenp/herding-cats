@@ -197,7 +197,7 @@ export const HOST_DENYLIST = [
 // the one place outside brand.css where a brand color is hardcoded
 // because chrome.action.setBadgeBackgroundColor takes a string, not a
 // CSS variable.
-export const BADGE_COLOR_NEEDS_GOAL = "#5C5C99";
+export const BADGE_COLOR_NEEDS_GOAL = "#F5B841";
 export const BADGE_TEXT_NEEDS_GOAL = "!";
 
 // ---------------------------------------------------------------------------

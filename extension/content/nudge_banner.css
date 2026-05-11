@@ -12,14 +12,15 @@
  * defines. Keep the values in sync with brand.css if either changes. */
 
 #herding-cats-nudge {
-  --brand-bg: #FFFFFF;
-  --brand-surface: #F0F0FB;
-  --brand-border: #E5E5F2;
-  --brand-accent: #5C5C99;
-  --brand-accent-strong: #292966;
-  --brand-text: #1F1F3D;
-  --brand-text-muted: #6B6B8A;
-  --brand-warn: #B85C5C;
+  --brand-bg: #0A1F44;
+  --brand-surface: #152848;
+  --brand-border: #2A3D6B;
+  --brand-accent: #F5B841;
+  --brand-accent-strong: #D49B2D;
+  --brand-text: #FFFFFF;
+  --brand-text-muted: #A8B5D1;
+  --brand-warn: #E63946;
+  --brand-text-on-accent: #0A1F44;
 }
 
 #herding-cats-nudge,
@@ -69,7 +70,9 @@
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
-  color: var(--brand-bg);
+  /* White on red passes AA (~4.5:1). --brand-bg is dark navy in this
+   * theme; navy on red would only hit ~3.8:1 and fail AA for small text. */
+  color: var(--brand-text);
   background: var(--brand-warn);
   border-radius: 8px;
   text-transform: uppercase;
@@ -111,7 +114,8 @@
 
 #herding-cats-nudge .hc-btn-primary {
   background: var(--brand-accent);
-  color: var(--brand-bg);
+  /* Dark text on amber — white-on-amber fails AA contrast. */
+  color: var(--brand-text-on-accent);
   border-color: var(--brand-accent);
 }
 

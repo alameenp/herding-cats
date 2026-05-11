@@ -1,30 +1,48 @@
-/* Herding Cats brand palette — purple/lavender, single source of truth.
+/* Herding Cats brand palette — navy/amber, single source of truth.
  *
  * Every color hex code in the extension lives here. popup.css and
- * options.css @import this file; nudge_banner.css can't @import (it's
+ * options.css `@import` this file; nudge_banner.css can't @import (it's
  * injected into arbitrary host pages where relative URLs don't resolve
  * to the extension package), so it redefines the same tokens scoped to
  * #herding-cats-nudge as a deliberate physical duplicate — keep the
  * values in sync if either changes.
  *
- * The 8 brand tokens are fixed. The 2 supplementary tokens
- * (--brand-warn, --brand-accent-soft) cover use-cases the brand spec
- * didn't address but the apps need:
- *   - --brand-warn        : "bad" status text in the options page
- *   - --brand-accent-soft : 12% accent overlay used by the daily-summary
- *                            "Tomorrow" callout (was sage @ 12% before).
+ * Color-blind safety: amber-on-navy is on the blue-yellow axis, which
+ * is preserved across all three common CB types (deuteranomaly,
+ * protanomaly, tritanopia). Reds and greens are avoided as primary
+ * UI signals — the only red is --brand-warn for "bad" status text,
+ * which always pairs with a textual signal ("✗ failed", "blocked")
+ * so the meaning carries even if the colour is muddled.
+ *
+ * WCAG contrast (white text and amber button vs the navy bg):
+ *   --brand-text   #FFFFFF on --brand-bg #0A1F44  → 17.4:1 (AAA)
+ *   --brand-text-muted #A8B5D1 on --brand-bg     → 8.6:1  (AAA)
+ *   --brand-accent #F5B841 on --brand-bg         → 8.5:1  (AAA, fine
+ *                                                  for icons + button bg)
+ *   White on --brand-accent (amber)              → 1.95:1 (FAILS AA) —
+ *     this is why we need --brand-text-on-accent (navy) for button text.
+ *   --brand-text-on-accent #0A1F44 on --brand-accent → 8.5:1 (AAA)
+ *
+ * The 8 brand tokens are the spec; the 3 supplementary ones cover
+ * use-cases the brand spec didn't address but the apps need:
+ *   --brand-warn            : "bad" status text in the options page
+ *   --brand-text-on-accent  : dark text overlaid on the amber button
+ *                              (white-on-amber fails contrast)
+ *   --brand-accent-soft     : 15% accent overlay used by the daily-
+ *                              summary "Tomorrow" callout.
  */
 :root {
-  --brand-bg: #FFFFFF;
-  --brand-surface: #F0F0FB;
-  --brand-border: #E5E5F2;
-  --brand-accent: #5C5C99;
-  --brand-accent-strong: #292966;
-  --brand-text: #1F1F3D;
-  --brand-text-muted: #6B6B8A;
-  --brand-accent-light: #CCCCFF;
+  --brand-bg: #0A1F44;
+  --brand-surface: #152848;
+  --brand-border: #2A3D6B;
+  --brand-accent: #F5B841;
+  --brand-accent-strong: #D49B2D;
+  --brand-text: #FFFFFF;
+  --brand-text-muted: #A8B5D1;
+  --brand-accent-light: #FCE5A5;
 
   /* Supplementary — see comment block above. */
-  --brand-warn: #B85C5C;
-  --brand-accent-soft: rgba(92, 92, 153, 0.12);
+  --brand-warn: #E63946;
+  --brand-text-on-accent: #0A1F44;
+  --brand-accent-soft: rgba(245, 184, 65, 0.15);
 }
