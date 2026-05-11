@@ -52,6 +52,23 @@ export function totalMinutes(bucket) {
   );
 }
 
+// Empty-state predicates. Pulled out as helpers so the rendering code
+// can stay declarative and the rules can be unit-tested without the DOM.
+//
+// "Empty" means the user has nothing to look at — show the placeholder
+// text instead of (or alongside) a chart that's all zeros. Negative
+// values would be a corruption case; treat them as "not real data" too.
+
+export function shouldShowTodayEmpty(bucket) {
+  if (!bucket || typeof bucket !== "object") return true;
+  return totalMinutes(bucket) <= 0;
+}
+
+export function shouldShowPeriodEmpty(periodBuckets) {
+  if (!Array.isArray(periodBuckets) || periodBuckets.length === 0) return true;
+  return !periodBuckets.some((b) => totalMinutes(b) > 0);
+}
+
 function _normalize(raw) {
   // Coerce any field that might have been written as a string (legacy /
   // user-edited storage) into a number. Unknown fields pass through to
