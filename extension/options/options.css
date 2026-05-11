@@ -420,6 +420,12 @@ button.primary:disabled {
   margin: 0;
   padding: 0 12px;
 }
+/* `display: flex` above wins specificity over the user-agent
+ * `[hidden] { display: none }`, so without this rule the empty-state
+ * text renders on top of a chart with data. Restore the hide. */
+.chart-empty[hidden] {
+  display: none;
+}
 .chart-legend {
   margin: 8px 0 0;
   text-align: center;

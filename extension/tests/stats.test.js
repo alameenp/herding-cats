@@ -4,6 +4,8 @@ import {
   EMPTY_BUCKET,
   getLastNDaysCategoryMinutes,
   getTodayCategoryMinutes,
+  shouldShowPeriodEmpty,
+  shouldShowTodayEmpty,
   totalMinutes,
 } from "../lib/stats.js";
 import { timeLogKey } from "../lib/focus-tracker.js";
@@ -113,6 +115,48 @@ describe("getLastNDaysCategoryMinutes", () => {
     expect(await getLastNDaysCategoryMinutes(storage, 0)).toEqual([]);
     expect(await getLastNDaysCategoryMinutes(storage, -3)).toEqual([]);
     expect(await getLastNDaysCategoryMinutes(storage, 1.5)).toEqual([]);
+  });
+});
+
+describe("shouldShowTodayEmpty (donut overlay gate)", () => {
+  it("is true when the bucket sums to zero", () => {
+    expect(shouldShowTodayEmpty({ ...EMPTY_BUCKET })).toBe(true);
+  });
+
+  it("is false as soon as any single category has > 0 minutes", () => {
+    expect(shouldShowTodayEmpty({ ...EMPTY_BUCKET, productive: 1 })).toBe(false);
+    expect(shouldShowTodayEmpty({ ...EMPTY_BUCKET, neutral: 0.5 })).toBe(false);
+    expect(shouldShowTodayEmpty({ ...EMPTY_BUCKET, unproductive: 12 })).toBe(false);
+    expect(shouldShowTodayEmpty({ ...EMPTY_BUCKET, essential: 4 })).toBe(false);
+  });
+
+  it("treats null / non-object input as empty rather than throwing", () => {
+    expect(shouldShowTodayEmpty(null)).toBe(true);
+    expect(shouldShowTodayEmpty(undefined)).toBe(true);
+    expect(shouldShowTodayEmpty("not a bucket")).toBe(true);
+  });
+});
+
+describe("shouldShowPeriodEmpty (bar overlay gate)", () => {
+  it("is true when every day in the period has all-zero buckets", () => {
+    const days = [
+      { date: "2026-05-09", ...EMPTY_BUCKET },
+      { date: "2026-05-10", ...EMPTY_BUCKET },
+    ];
+    expect(shouldShowPeriodEmpty(days)).toBe(true);
+  });
+
+  it("is false as soon as a single day has any minutes", () => {
+    const days = [
+      { date: "2026-05-09", ...EMPTY_BUCKET },
+      { date: "2026-05-10", ...EMPTY_BUCKET, unproductive: 0.5 },
+    ];
+    expect(shouldShowPeriodEmpty(days)).toBe(false);
+  });
+
+  it("is true for an empty array (defensive)", () => {
+    expect(shouldShowPeriodEmpty([])).toBe(true);
+    expect(shouldShowPeriodEmpty(null)).toBe(true);
   });
 });
 

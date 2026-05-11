@@ -14,6 +14,8 @@ import { GOAL_PREFILL_KEY, speakNudge } from "../lib/nudge.js";
 import {
   getLastNDaysCategoryMinutes,
   getTodayCategoryMinutes,
+  shouldShowPeriodEmpty,
+  shouldShowTodayEmpty,
   totalMinutes,
 } from "../lib/stats.js";
 import { Storage, newGoal } from "../lib/storage.js";
@@ -285,12 +287,16 @@ function _fmtMinutes(min) {
 
 async function renderTodayPie(storage) {
   const bucket = await getTodayCategoryMinutes(storage);
-  const total = totalMinutes(bucket);
+  const isEmpty = shouldShowTodayEmpty(bucket);
   const empty = document.getElementById("todayPieEmpty");
   const totalEl = document.getElementById("todayPieTotal");
 
-  if (total <= 0) {
-    empty.hidden = false;
+  // Toggle the overlay text + subtitle from the same predicate so they
+  // can never disagree (subtitle visible while "no data" overlay shows
+  // would be the obvious bug). Both are gated on isEmpty rather than
+  // conditional render so the chart canvas itself stays in the DOM.
+  empty.hidden = !isEmpty;
+  if (isEmpty) {
     totalEl.textContent = "";
     if (charts.today) {
       charts.today.destroy();
@@ -298,8 +304,7 @@ async function renderTodayPie(storage) {
     }
     return;
   }
-  empty.hidden = true;
-  totalEl.textContent = `${_fmtMinutes(total)} tracked today`;
+  totalEl.textContent = `${_fmtMinutes(totalMinutes(bucket))} tracked today`;
 
   const data = {
     labels: CATEGORIES.map((c) => CATEGORY_LABELS[c]),
@@ -346,17 +351,16 @@ async function renderPeriodBar(storage) {
   const days = ui.periodDays;
   const buckets = await getLastNDaysCategoryMinutes(storage, days);
   const empty = document.getElementById("periodBarEmpty");
-  const anyData = buckets.some((b) => totalMinutes(b) > 0);
+  const isEmpty = shouldShowPeriodEmpty(buckets);
 
-  if (!anyData) {
-    empty.hidden = false;
+  empty.hidden = !isEmpty;
+  if (isEmpty) {
     if (charts.period) {
       charts.period.destroy();
       charts.period = null;
     }
     return;
   }
-  empty.hidden = true;
 
   const labels = buckets.map((b) => _shortLabel(b.date, days));
   const datasets = CATEGORIES.map((c) => ({
