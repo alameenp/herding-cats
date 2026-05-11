@@ -69,9 +69,23 @@
         </div>
         <div id="extract-suggestions" class="suggestions" hidden>
           <p class="muted small">
-            Tick the goals you want to keep, edit if needed, then add.
+            Tick the items you want to add, edit if needed, then click Add.
+            Items addressed to you are pre-checked.
           </p>
-          <ul id="extract-list"></ul>
+          <details id="extract-yours-details" class="extract-group" open>
+            <summary>
+              These look like yours
+              (<span id="extract-yours-count">0</span>)
+            </summary>
+            <ul id="extract-yours-list" class="extract-list"></ul>
+          </details>
+          <details id="extract-others-details" class="extract-group">
+            <summary>
+              Also extracted
+              (<span id="extract-others-count">0</span>)
+            </summary>
+            <ul id="extract-others-list" class="extract-list"></ul>
+          </details>
           <button class="primary" id="extract-add">Add selected</button>
         </div>
       </section>
@@ -83,6 +97,19 @@
           Used to address nudges. Leave blank for "you".
         </p>
         <input id="profileName" type="text" maxlength="40" placeholder="Alex" />
+
+        <label for="userAliases">Aliases (optional)</label>
+        <p class="muted small">
+          Comma-separated nicknames / initials / work email. Helps the
+          "Extract from notes" feature pick out tasks addressed to you
+          in multi-person meeting transcripts.
+        </p>
+        <input
+          id="userAliases"
+          type="text"
+          maxlength="200"
+          placeholder="AP, ameen, ameen@example.com"
+        />
 
         <label>Tone preference</label>
         <p class="muted small">How nudges sound when they fire.</p>

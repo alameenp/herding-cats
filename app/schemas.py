@@ -126,15 +126,47 @@ class ExtractGoalsRequest(BaseModel):
     """Free-form text the user wants turned into goal bullets — meeting
     notes, project briefs, todo dumps. Lower bound of 10 chars filters
     obvious garbage; upper bound of 50_000 keeps a single request from
-    blowing the prompt context window or the LLM-cost budget."""
+    blowing the prompt context window or the LLM-cost budget.
+
+    `user_name` + `user_aliases` enable multi-person mode (v2 prompt):
+    the LLM attributes each action item to a person and flags the
+    user's items via `is_user`. When `user_name` is omitted the
+    extractor falls back to the v1 prompt which returns every action
+    item as a goal (no per-person filter).
+    """
 
     text: str = Field(..., min_length=10, max_length=50_000)
+    user_name: Optional[str] = Field(None, max_length=80)
+    user_aliases: list[str] = Field(default_factory=list, max_length=10)
+
+
+class ActionItem(BaseModel):
+    """One action item extracted from the text. `assignee` is the name
+    the LLM thinks the item is for ("Alex", "Sam", or null if it's
+    addressed to the room). `is_user` is true when the LLM thinks the
+    item is for the requester (matched user_name or user_aliases, or
+    addressed via "you"/"we"). `due_date` is the LLM's resolution of any
+    relative date phrasing ("Friday", "EOM", "May 15") against today;
+    null when no date was mentioned or the model couldn't resolve it.
+    """
+
+    text: str = Field(..., min_length=1, max_length=200)
+    assignee: Optional[str] = Field(None, max_length=80)
+    is_user: bool = False
+    due_date: Optional[str] = Field(None, pattern=r"^\d{4}-\d{2}-\d{2}$")
 
 
 class ExtractGoalsResponse(BaseModel):
-    # Same cap as PredictRequest.goals so anything we extract can be
-    # accepted by /predict without further trimming.
+    # Goals derived from items where is_user == true (v2) or the full
+    # extracted list (v1 fallback). Same cap as PredictRequest.goals so
+    # anything we extract can be accepted by /predict without further
+    # trimming.
     goals: list[str] = Field(..., max_length=50)
+    # All extracted action items with per-person attribution. Empty list
+    # in the v1 fallback path; the extension renders these in the
+    # "Also extracted" section so the user sees what others committed
+    # to without those leaking into their own goals.
+    all_items: list[ActionItem] = Field(default_factory=list, max_length=50)
 
 
 class SummaryRequest(BaseModel):

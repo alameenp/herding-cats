@@ -38,6 +38,11 @@ const DEFAULT_SETTINGS = {
   // Whether the nudge text is also spoken aloud via chrome.tts. Off by
   // default — useful for headphone users; surprising for everyone else.
   nudgeAudioEnabled: false,
+  // Comma-separated aliases for the user's own name — initials,
+  // nicknames, work email — used by /extract-goals to attribute
+  // multi-person meeting-transcript items. Persisted as an array of
+  // trimmed strings; empty array means "no aliases configured".
+  userAliases: [],
 };
 
 // `name === ""` is the signal "not configured yet" — the API client uses

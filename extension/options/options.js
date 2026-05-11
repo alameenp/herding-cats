@@ -226,6 +226,10 @@ async function renderSettings(storage) {
     s.nudgeAudioEnabled,
   );
 
+  // Aliases are stored as a string[] but rendered as a comma-separated
+  // input so the user doesn't have to think about array syntax.
+  document.getElementById("userAliases").value = (s.userAliases || []).join(", ");
+
   const profile = await storage.getProfile();
   document.getElementById("profileName").value = profile.name || "";
   // Tick the matching tone radio. Falls through to the first input if the
@@ -334,28 +338,98 @@ function status(id, text, kind = "") {
   el.className = `status ${kind}`.trim();
 }
 
-function _renderSuggestions(goals) {
+// Build one <li> for an extracted item. The yours/others distinction
+// is purely about which list it goes in and whether the checkbox is
+// pre-checked — the row HTML is the same shape so addSelectedExtracted
+// can read from both lists uniformly.
+function _renderSuggestionRow(item, { preChecked, showAssignee }) {
+  const li = document.createElement("li");
+  // Stash the data we'll need at "Add selected" time directly on the
+  // <li> via data-* attrs — keeps the row self-contained and avoids
+  // a parallel array we'd have to keep in sync as items get unchecked.
+  li.dataset.dueDate = item.due_date || "";
+  li.dataset.assignee = item.assignee || "";
+
+  const cb = document.createElement("input");
+  cb.type = "checkbox";
+  cb.checked = preChecked;
+  cb.className = "extract-cb";
+
+  const input = document.createElement("input");
+  input.type = "text";
+  input.value = item.text;
+  input.className = "extract-text";
+  input.maxLength = 200;
+
+  li.append(cb, input);
+
+  // Annotate other-people's items with "(— Sam, due May 16)" style chip
+  // so the user knows what they're leaving behind if they uncheck.
+  if (showAssignee) {
+    const meta = document.createElement("span");
+    meta.className = "extract-meta muted small";
+    const parts = [];
+    if (item.assignee) parts.push(item.assignee);
+    if (item.due_date) parts.push(`due ${item.due_date}`);
+    if (parts.length > 0) meta.textContent = parts.join(" · ");
+    li.appendChild(meta);
+  } else if (item.due_date) {
+    // Your own items only get the due date — the assignee is you, no
+    // need to spell that out.
+    const meta = document.createElement("span");
+    meta.className = "extract-meta muted small";
+    meta.textContent = `due ${item.due_date}`;
+    li.appendChild(meta);
+  }
+
+  return li;
+}
+
+function _renderSuggestions(response) {
   const wrap = document.getElementById("extract-suggestions");
-  const list = document.getElementById("extract-list");
-  list.innerHTML = "";
-  if (goals.length === 0) {
+  const yoursList = document.getElementById("extract-yours-list");
+  const othersList = document.getElementById("extract-others-list");
+  yoursList.innerHTML = "";
+  othersList.innerHTML = "";
+
+  const allItems = Array.isArray(response.all_items) ? response.all_items : [];
+  // v1 fallback path: server returned goals as plain strings + an empty
+  // all_items. Wrap them as fake items so the row renderer doesn't care
+  // which path it's working with.
+  const items =
+    allItems.length > 0
+      ? allItems
+      : (response.goals || []).map((g) => ({
+          text: g,
+          assignee: null,
+          is_user: true,
+          due_date: null,
+        }));
+
+  if (items.length === 0) {
     wrap.hidden = true;
     return;
   }
-  for (const goal of goals) {
-    const li = document.createElement("li");
-    const cb = document.createElement("input");
-    cb.type = "checkbox";
-    cb.checked = true;
-    cb.className = "extract-cb";
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = goal;
-    input.className = "extract-text";
-    input.maxLength = 200;
-    li.append(cb, input);
-    list.appendChild(li);
+
+  const yours = items.filter((it) => it.is_user);
+  const others = items.filter((it) => !it.is_user);
+
+  for (const it of yours) {
+    yoursList.appendChild(
+      _renderSuggestionRow(it, { preChecked: true, showAssignee: false }),
+    );
   }
+  for (const it of others) {
+    othersList.appendChild(
+      _renderSuggestionRow(it, { preChecked: false, showAssignee: true }),
+    );
+  }
+
+  document.getElementById("extract-yours-count").textContent = String(yours.length);
+  document.getElementById("extract-others-count").textContent = String(others.length);
+  document.getElementById("extract-yours-details").open = yours.length > 0;
+  document.getElementById("extract-others-details").open = yours.length === 0 && others.length > 0;
+
   wrap.hidden = false;
 }
 
@@ -371,17 +445,35 @@ async function extractGoals(storage) {
   document.getElementById("extract-suggestions").hidden = true;
 
   const settings = await storage.getSettings();
+  // Pull the user's display name from the profile so the v2 prompt can
+  // attribute items. profile.name is "" when not configured — api.js
+  // omits user_name in that case and the backend falls back to v1.
+  const profile = await storage.getProfile();
   const api = new HerdingCatsAPI(settings.backendUrl || DEFAULT_BACKEND_URL, {
     userApiKey: settings.userApiKey || null,
   });
   try {
-    const { goals } = await api.extractGoals(text);
-    if (!goals || goals.length === 0) {
+    const resp = await api.extractGoals({
+      text,
+      user_name: profile.name || "",
+      user_aliases: settings.userAliases || [],
+    });
+    const allItems = resp.all_items || [];
+    const goals = resp.goals || [];
+    const totalCandidates = allItems.length || goals.length;
+    if (totalCandidates === 0) {
       status("extract-status", "No actionable items found in the text.", "bad");
       return;
     }
-    _renderSuggestions(goals);
-    status("extract-status", `Found ${goals.length} candidate(s).`, "good");
+    _renderSuggestions(resp);
+    // Wording differs by mode so the user knows whether the per-person
+    // filter is active.
+    const mode = allItems.length > 0 ? "v2 (multi-person)" : "v1 (no name set)";
+    status(
+      "extract-status",
+      `Found ${totalCandidates} candidate(s) — ${mode}.`,
+      "good",
+    );
   } catch (err) {
     if (err instanceof QuotaExceededError) {
       status(
@@ -402,15 +494,26 @@ async function extractGoals(storage) {
 }
 
 async function addSelectedExtracted(storage) {
-  const list = document.getElementById("extract-list");
-  const items = list.querySelectorAll("li");
+  // Read from BOTH the yours and others lists — user can opt-in to
+  // any item from "Also extracted" by ticking it.
+  const lists = [
+    document.getElementById("extract-yours-list"),
+    document.getElementById("extract-others-list"),
+  ];
   const picked = [];
-  for (const li of items) {
-    const cb = li.querySelector(".extract-cb");
-    const input = li.querySelector(".extract-text");
-    if (cb.checked) {
+  for (const list of lists) {
+    if (!list) continue;
+    for (const li of list.querySelectorAll("li")) {
+      const cb = li.querySelector(".extract-cb");
+      const input = li.querySelector(".extract-text");
+      if (!cb || !cb.checked) continue;
       const text = input.value.trim();
-      if (text.length >= 5 && text.length <= 200) picked.push(text);
+      if (text.length < 5 || text.length > 200) continue;
+      picked.push({
+        text,
+        // dataset values are strings; "" means "no due date" → null.
+        endDate: li.dataset.dueDate || null,
+      });
     }
   }
   if (picked.length === 0) {
@@ -424,10 +527,10 @@ async function addSelectedExtracted(storage) {
   const seen = new Set(existing.map((g) => g.text.toLowerCase()));
   const merged = [...existing];
   let added = 0;
-  for (const text of picked) {
-    if (!seen.has(text.toLowerCase())) {
-      seen.add(text.toLowerCase());
-      merged.push(newGoal(text));
+  for (const p of picked) {
+    if (!seen.has(p.text.toLowerCase())) {
+      seen.add(p.text.toLowerCase());
+      merged.push(newGoal(p.text, { endDate: p.endDate }));
       added += 1;
     }
   }
@@ -496,12 +599,19 @@ async function main() {
       const delivery = document.querySelector(
         '#nudgeDelivery input[name="delivery"]:checked',
       );
+      const aliasInput = document.getElementById("userAliases").value;
+      const aliases = aliasInput
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0)
+        .slice(0, 10);
       await storage.setSettings({
         backendUrl: document.getElementById("backendUrl").value.trim(),
         userApiKey: document.getElementById("userApiKey").value.trim(),
         nudgeDelivery: delivery ? delivery.value : NUDGE_DELIVERY_DEFAULT,
         nudgeAudioEnabled: document.getElementById("nudgeAudioEnabled")
           .checked,
+        userAliases: aliases,
       });
       await storage.setProfile({
         name: document.getElementById("profileName").value,
