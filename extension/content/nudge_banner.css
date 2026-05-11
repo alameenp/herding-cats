@@ -63,9 +63,24 @@
   gap: 12px;
 }
 
-#herding-cats-nudge .hc-pill {
+/* Brand mark + pill, stacked vertically so the logo sits above the
+ * "OFF-TASK" label rather than competing for horizontal space with the
+ * message body. flex-shrink: 0 keeps the column from collapsing if the
+ * host page applies aggressive resets. */
+#herding-cats-nudge .hc-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
   margin-top: 2px;
+}
+#herding-cats-nudge .hc-brand svg {
+  display: block;
+  border-radius: 4px;
+}
+
+#herding-cats-nudge .hc-pill {
   padding: 3px 8px;
   font-size: 11px;
   font-weight: 600;

@@ -20,6 +20,12 @@ main {
   text-align: center;
 }
 
+.brand-logo {
+  display: block;
+  margin: 0 auto 20px;
+  border-radius: 14px;
+}
+
 h1 {
   font-size: 36px;
   margin: 0 0 8px;
