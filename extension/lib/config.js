@@ -191,9 +191,13 @@ export const HOST_DENYLIST = [
 // ---------------------------------------------------------------------------
 
 // Badge shown on the toolbar icon when the user has no goals set so the
-// extension can't classify anything. Matches the design-system sage so
-// the badge doesn't look like an error state.
-export const BADGE_COLOR_NEEDS_GOAL = "#7A9B7A";
+// extension can't classify anything. Matches the brand accent so the
+// badge doesn't look like an error state. KEEP IN SYNC with
+// --brand-accent in extension/styles/brand.css — this hex literal is
+// the one place outside brand.css where a brand color is hardcoded
+// because chrome.action.setBadgeBackgroundColor takes a string, not a
+// CSS variable.
+export const BADGE_COLOR_NEEDS_GOAL = "#5C5C99";
 export const BADGE_TEXT_NEEDS_GOAL = "!";
 
 // ---------------------------------------------------------------------------
