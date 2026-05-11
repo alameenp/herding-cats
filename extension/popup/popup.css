@@ -33,6 +33,16 @@ body {
   border-bottom: 1px solid var(--brand-border);
 }
 
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand-logo {
+  display: block;
+  border-radius: 4px;
+}
+
 .wordmark {
   font-weight: 600;
   font-size: 14px;

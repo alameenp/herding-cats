@@ -31,9 +31,24 @@ function renderNudgeBanner(payload) {
   const row = document.createElement("div");
   row.className = "hc-row";
 
-  const pill = document.createElement("span");
-  pill.className = "hc-pill";
-  pill.textContent = "Off-task";
+  // Brand mark + pill. Inline SVG (rather than <img src="../icons/...">)
+  // because this banner is injected into arbitrary host pages and the
+  // page's CSP may block extension-asset image loads. Inline SVG draws
+  // from the page's DOM, no network/asset fetch involved.
+  const brand = document.createElement("div");
+  brand.className = "hc-brand";
+  brand.innerHTML =
+    '<svg viewBox="0 0 200 200" width="24" height="24" aria-hidden="true">' +
+    '<rect width="200" height="200" rx="32" fill="#292966"/>' +
+    '<path d="M 70 76 L 82 50 L 94 76 Z" fill="#E8E8FF"/>' +
+    '<path d="M 106 76 L 118 50 L 130 76 Z" fill="#E8E8FF"/>' +
+    '<path d="M 76 74 L 82 60 L 88 74 Z" fill="#292966"/>' +
+    '<path d="M 112 74 L 118 60 L 124 74 Z" fill="#292966"/>' +
+    '<ellipse cx="100" cy="110" rx="44" ry="42" fill="#E8E8FF"/>' +
+    '<circle cx="86" cy="106" r="4.5" fill="#292966"/>' +
+    '<circle cx="114" cy="106" r="4.5" fill="#292966"/>' +
+    "</svg>" +
+    '<span class="hc-pill">Off-task</span>';
 
   const text = document.createElement("div");
   text.className = "hc-text";
@@ -58,7 +73,7 @@ function renderNudgeBanner(payload) {
 
   actions.append(addBtn, dismissBtn);
   text.append(msg, actions);
-  row.append(pill, text, closeBtn);
+  row.append(brand, text, closeBtn);
   root.appendChild(row);
 
   // Send a runtime message to the extension's service worker. The
