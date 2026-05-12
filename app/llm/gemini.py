@@ -7,6 +7,11 @@ from app.config import settings
 from app.llm.base import LLMResponse
 
 
+def _model_supports_thinking(model: str) -> bool:
+    name = (model or "").lower()
+    return "2.5" in name or "thinking" in name
+
+
 class GeminiProvider:
     name = "gemini"
     _CACHE_TTL_S = 30.0
@@ -55,6 +60,13 @@ class GeminiProvider:
             config["max_output_tokens"] = max_tokens
         if json_mode:
             config["response_mime_type"] = "application/json"
+        # Disable the model's internal reasoning step on thinking-capable
+        # Gemini models (2.5 and the explicit "thinking" preview SKUs).
+        # Older models (1.x, 2.0) reject the field with a 400, so the
+        # substring match is load-bearing — don't widen it without
+        # checking each model SKU.
+        if settings.GEMINI_DISABLE_THINKING and _model_supports_thinking(self.model):
+            config["thinking_config"] = {"thinking_budget": 0}
 
         start = time.perf_counter()
         resp = self._client.models.generate_content(

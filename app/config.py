@@ -82,6 +82,15 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.0-flash"
+    # Disable the model's internal "thinking" step on thinking-capable
+    # Gemini models (2.5+). Saves ~60-70% on per-call output cost
+    # because Gemini bills the reasoning tokens like any other output.
+    # Safe for our classification task: the prompt provides the
+    # reasoning via 7 few-shot examples + explicit rules, so the
+    # internal monologue adds little accuracy. Flip to False in seconds
+    # if a regression shows up — the flag is only consulted at request
+    # construction time, not at startup.
+    GEMINI_DISABLE_THINKING: bool = True
 
     # Memory has three modes, in priority order:
     #   1. Client-side: the request body's `recent_events` field (default for
