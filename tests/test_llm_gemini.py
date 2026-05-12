@@ -104,6 +104,62 @@ def test_is_available_recovers_after_failure():
     assert fake_client.models.list.call_count == 2
 
 
+def test_thinking_disabled_on_2_5_model_sets_thinking_budget_zero():
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = _fake_response("ok")
+    with patch("app.llm.gemini.genai.Client", return_value=fake_client), patch(
+        "app.llm.gemini.settings.GEMINI_DISABLE_THINKING", True
+    ):
+        prov = GeminiProvider(api_key="g-test", model="gemini-2.5-flash")
+        prov.generate("hi")
+    cfg = fake_client.models.generate_content.call_args.kwargs["config"]
+    # The field has to land in the request, and the budget has to be
+    # exactly 0 — any positive value lets the model spend output tokens
+    # on reasoning, defeating the cost savings this flag exists for.
+    assert cfg["thinking_config"] == {"thinking_budget": 0}
+
+
+def test_thinking_flag_off_omits_thinking_config_even_on_2_5():
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = _fake_response("ok")
+    with patch("app.llm.gemini.genai.Client", return_value=fake_client), patch(
+        "app.llm.gemini.settings.GEMINI_DISABLE_THINKING", False
+    ):
+        prov = GeminiProvider(api_key="g-test", model="gemini-2.5-flash")
+        prov.generate("hi")
+    cfg = fake_client.models.generate_content.call_args.kwargs["config"]
+    assert "thinking_config" not in cfg
+
+
+def test_thinking_field_omitted_for_pre_2_5_models():
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = _fake_response("ok")
+    # Even with the flag ON, older models that don't support
+    # thinking_config would 400 if we sent it — guard against the
+    # regression by exercising the substring match.
+    for older in ("gemini-1.5-flash", "gemini-2.0-flash", "gemini-pro"):
+        fake_client.models.generate_content.reset_mock()
+        with patch("app.llm.gemini.genai.Client", return_value=fake_client), patch(
+            "app.llm.gemini.settings.GEMINI_DISABLE_THINKING", True
+        ):
+            prov = GeminiProvider(api_key="g-test", model=older)
+            prov.generate("hi")
+        cfg = fake_client.models.generate_content.call_args.kwargs["config"]
+        assert "thinking_config" not in cfg, f"thinking_config leaked into {older}"
+
+
+def test_thinking_field_present_for_explicit_thinking_model_name():
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = _fake_response("ok")
+    with patch("app.llm.gemini.genai.Client", return_value=fake_client), patch(
+        "app.llm.gemini.settings.GEMINI_DISABLE_THINKING", True
+    ):
+        prov = GeminiProvider(api_key="g-test", model="gemini-2.0-flash-thinking-exp")
+        prov.generate("hi")
+    cfg = fake_client.models.generate_content.call_args.kwargs["config"]
+    assert cfg["thinking_config"] == {"thinking_budget": 0}
+
+
 def test_factory_returns_gemini_when_provider_is_gemini():
     with patch("app.llm.factory.settings.LLM_PROVIDER", "gemini"), patch(
         "app.llm.gemini.settings.GEMINI_API_KEY", "g-test"
