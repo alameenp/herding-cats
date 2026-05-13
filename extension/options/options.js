@@ -786,6 +786,165 @@ function _openGlossaryPage() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Autosave — pure helpers exported for vitest
+// ---------------------------------------------------------------------------
+
+// URL field validator. Empty is OK (the API client falls back to
+// DEFAULT_BACKEND_URL); non-empty must parse as a URL with a real
+// scheme + host. Exported for tests.
+export function validateBackendUrl(raw) {
+  const value = String(raw || "").trim();
+  if (value === "") return { ok: true, value };
+  try {
+    const u = new URL(value);
+    if (!u.protocol || (u.protocol !== "http:" && u.protocol !== "https:")) {
+      return { ok: false, error: "URL must start with http:// or https://" };
+    }
+    if (!u.hostname) {
+      return { ok: false, error: "URL is missing a host" };
+    }
+    return { ok: true, value };
+  } catch {
+    return { ok: false, error: "Not a valid URL" };
+  }
+}
+
+// Tiny debouncer — exported as a factory so tests can drive its
+// scheduling via vi.useFakeTimers without mocking the module.
+//
+// Returns `{ schedule(), flush(), cancel() }`. `schedule` resets the
+// timer; `flush` cancels the timer and runs immediately (used by the
+// "immediate" path for radio/checkbox/time inputs); `cancel` drops a
+// pending call without running.
+export function makeDebouncedSaver(fn, delayMs = 500) {
+  let timer = null;
+  return {
+    schedule(...args) {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        fn(...args);
+      }, delayMs);
+    },
+    flush(...args) {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      fn(...args);
+    },
+    cancel() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
+  };
+}
+
+// State-machine driver for the autosave indicator. Exported as a
+// factory rather than a singleton so vitest can drive it against an
+// in-memory element. `el` is the indicator node; the caller injects
+// it so jsdom isn't required.
+//
+//   const indicator = makeAutosaveIndicator(el);
+//   indicator.set("saving");   → "Saving…"
+//   indicator.set("saved");    → "Saved ✓" then fades back to idle
+//                                after IDLE_AFTER_SAVED_MS
+//   indicator.set("error", "Couldn't save (invalid URL)")
+//   indicator.set("idle")      → "All changes saved"
+export const IDLE_AFTER_SAVED_MS = 1500;
+export const IDLE_LABEL = "All changes saved";
+
+export function makeAutosaveIndicator(el, { now = Date.now, setTimeoutFn, clearTimeoutFn } = {}) {
+  const _setTimeout = setTimeoutFn || setTimeout;
+  const _clearTimeout = clearTimeoutFn || clearTimeout;
+  let fadeTimer = null;
+  let state = "idle";
+
+  function _clearFade() {
+    if (fadeTimer) {
+      _clearTimeout(fadeTimer);
+      fadeTimer = null;
+    }
+  }
+
+  function _paint(next, message) {
+    state = next;
+    if (!el) return;
+    el.classList.remove("saving", "saved", "error");
+    if (next === "saving") {
+      el.classList.add("saving");
+      el.textContent = message || "Saving…";
+    } else if (next === "saved") {
+      el.classList.add("saved");
+      el.textContent = message || "Saved ✓";
+    } else if (next === "error") {
+      el.classList.add("error");
+      el.textContent = message || "Couldn't save changes";
+    } else {
+      // idle
+      el.textContent = message || IDLE_LABEL;
+    }
+  }
+
+  return {
+    set(next, message) {
+      _clearFade();
+      _paint(next, message);
+      if (next === "saved") {
+        // Fade back to idle after the brief flash so the indicator
+        // doesn't sit on "Saved ✓" forever.
+        fadeTimer = _setTimeout(() => {
+          fadeTimer = null;
+          _paint("idle");
+        }, IDLE_AFTER_SAVED_MS);
+      }
+    },
+    state() {
+      return state;
+    },
+    // Exposed for tests that want to assert nothing's left scheduled.
+    _hasPendingFade() {
+      return fadeTimer !== null;
+    },
+    // Test-only — drop any pending fade so a fresh test starts clean.
+    _resetForTests() {
+      _clearFade();
+      state = "idle";
+    },
+    _stateStringForTests() {
+      return state;
+    },
+    // Latest computed timestamp — exposed mainly so callers that want
+    // to ignore "old" responses (out-of-order saves) can compare.
+    _now: now,
+  };
+}
+
+// Field-level inline error display. Inserts (or clears) a .field-error
+// sibling immediately after the input. Pure-ish — touches the DOM only.
+function _setFieldError(inputEl, message) {
+  if (!inputEl) return;
+  const existing = inputEl.parentElement
+    ? inputEl.parentElement.querySelector(`[data-error-for="${inputEl.id}"]`)
+    : null;
+  if (message) {
+    if (existing) {
+      existing.textContent = message;
+    } else {
+      const el = document.createElement("p");
+      el.className = "field-error";
+      el.dataset.errorFor = inputEl.id;
+      el.textContent = message;
+      inputEl.insertAdjacentElement("afterend", el);
+    }
+  } else if (existing) {
+    existing.remove();
+  }
+}
+
 async function main() {
   const storage = new Storage();
 
@@ -838,18 +997,40 @@ async function main() {
   document.getElementById("extract-btn").addEventListener("click", () => extractGoals(storage));
   document.getElementById("extract-add").addEventListener("click", () => addSelectedExtracted(storage));
 
-  // ---- Settings ------------------------------------------------------
-  document.getElementById("saveSettings").addEventListener("click", async () => {
+  // ---- Settings autosave --------------------------------------------
+  // The Save button is gone. Every relevant input writes to storage
+  // on change/input via persistAllSettings. The status indicator at
+  // the top of the sidebar flashes Saving → Saved ✓ → idle.
+
+  const indicator = makeAutosaveIndicator(
+    document.getElementById("autosaveStatus"),
+  );
+
+  // Read all fields, validate, write to storage. Returns
+  // { ok: true } on success, { ok: false, message } on validation
+  // failure. Worker reschedule message fires only when the
+  // auto-summary time actually changed (saves cycles on text typing).
+  async function persistAllSettings() {
+    const urlInput = document.getElementById("backendUrl");
+    const v = validateBackendUrl(urlInput.value);
+    if (!v.ok) {
+      _setFieldError(urlInput, v.error);
+      return { ok: false, message: `Couldn't save (${v.error})` };
+    }
+    _setFieldError(urlInput, "");
+
     const aliasInput = document.getElementById("userAliases").value;
     const aliases = aliasInput
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s.length > 0)
       .slice(0, 10);
+
     const beforeTime = (await storage.getSettings()).autoSummaryTime;
     const newTime = document.getElementById("autoSummaryTime").value || "";
+
     await storage.setSettings({
-      backendUrl: document.getElementById("backendUrl").value.trim(),
+      backendUrl: v.value,
       userApiKey: document.getElementById("userApiKey").value.trim(),
       // OS notifications were retired from the UI — every nudge fires
       // as an in-page banner. The code path still honors hand-edited
@@ -867,8 +1048,60 @@ async function main() {
     if (newTime !== beforeTime) {
       _notifyWorker("reschedule_daily_summary");
     }
-    status("saveStatus", "Saved.", "good");
-  });
+    return { ok: true };
+  }
+
+  // Single save engine — paints the indicator and runs the write.
+  // Both the debounced (typing) and immediate (radio/checkbox/time)
+  // paths funnel through here so every save goes through the same
+  // saving → saved/error transition.
+  async function runAutosave() {
+    indicator.set("saving");
+    let result;
+    try {
+      result = await persistAllSettings();
+    } catch (err) {
+      console.warn("[herding-cats options] autosave failed", err);
+      indicator.set("error", `Couldn't save (${err && err.message ? err.message : "unknown error"})`);
+      return;
+    }
+    if (result.ok) {
+      indicator.set("saved");
+    } else {
+      indicator.set("error", result.message);
+    }
+  }
+
+  const debouncedSaver = makeDebouncedSaver(runAutosave, 500);
+
+  function scheduleAutosave({ immediate = false } = {}) {
+    if (immediate) debouncedSaver.flush();
+    else debouncedSaver.schedule();
+  }
+
+  // Wire change listeners. Scope is the whole left sidebar (which
+  // catches the dev-settings <details> too) plus the lone time input
+  // in the right-sidebar summary block. Buttons are excluded by
+  // querying input/textarea only — keeps Test / Test voice / Open
+  // glossary out of the autosave loop.
+  const settingsInputs = document.querySelectorAll(
+    '.sidebar-left input, .sidebar-left textarea, ' +
+    '.summary-schedule input[type="time"]',
+  );
+  for (const el of settingsInputs) {
+    if (el.dataset.autosaveSkip === "true") continue;
+    const t = el.type;
+    if (t === "checkbox" || t === "radio" || t === "time") {
+      el.addEventListener("change", () =>
+        scheduleAutosave({ immediate: true }),
+      );
+    } else {
+      // Text-ish inputs (text, password, url, search, email…) use the
+      // `input` event so we save while the user is still focused. The
+      // debounce keeps us from hammering storage on every keystroke.
+      el.addEventListener("input", () => scheduleAutosave());
+    }
+  }
 
   document.getElementById("testConnection").addEventListener("click", async () => {
     status("connStatus", "Checking...");
@@ -930,4 +1163,9 @@ async function main() {
   ]);
 }
 
-main().catch((err) => console.error("[herding-cats options]", err));
+// Guard the DOM bootstrap so vitest can import pure helpers from this
+// module (validateBackendUrl, makeDebouncedSaver, makeAutosaveIndicator)
+// in node env without triggering `new Storage()` or DOM queries.
+if (typeof window !== "undefined" && window.document && window.document.getElementById) {
+  main().catch((err) => console.error("[herding-cats options]", err));
+}

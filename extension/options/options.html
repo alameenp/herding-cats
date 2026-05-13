@@ -27,6 +27,14 @@
       <!-- LEFT — settings sidebar                                       -->
       <!-- ============================================================ -->
       <aside class="sidebar-left" aria-label="Settings">
+        <div
+          class="autosave-status"
+          id="autosaveStatus"
+          role="status"
+          aria-live="polite"
+        >
+          All changes saved
+        </div>
         <section class="settings-block">
           <h2>Profile</h2>
           <label for="profileName">Your name</label>
@@ -100,11 +108,6 @@
           </p>
           <button class="primary" id="openGlossary">Open glossary →</button>
         </section>
-
-        <div class="row save-row">
-          <button class="primary" id="saveSettings">Save settings</button>
-          <span class="status" id="saveStatus"></span>
-        </div>
 
         <details class="dev-settings">
           <summary class="muted small">Developer settings</summary>
