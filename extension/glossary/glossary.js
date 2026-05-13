@@ -1,7 +1,135 @@
+// Glossary review page — alphabetically-indexed, searchable, card-based.
+//
+// Data flows: load → listEntries → group by first letter → render section
+// per letter → cards in a horizontally-scrolling row. Search collapses
+// the alphabetical view to a single "Results" row.
+//
+// Pure helpers (groupByLetter, filterEntries, formatRelativeDate) are
+// exported so they can be unit-tested without a DOM.
+
 import { GlossaryStore } from "../lib/glossary.js";
 
-const store = new GlossaryStore();
-const state = { query: "", editingKey: null };
+const SEARCH_DEBOUNCE_MS = 150;
+const DEFINITION_PREVIEW_CHARS = 180;
+
+// Lazy-init: pure-helper imports (tests, design preview via file://)
+// must not trigger a chrome.storage.local resolution. `main()` builds
+// it after the document is confirmed ready.
+let store = null;
+
+// In-memory cache of the last loaded entries — search filters against
+// this rather than re-reading chrome.storage on every keystroke.
+const state = {
+  entries: [],
+  query: "",
+  modalEntryKey: null, // lowercased term key, or null when modal is closed
+  modalMode: "view", // "view" | "edit"
+  modalReturnFocus: null, // element that opened the modal
+};
+
+// =============================================================================
+// Pure helpers
+// =============================================================================
+
+// "FIR" → "F"; "100GbE" → "#"; "" / null → "#" (defensive). Used to
+// build the alphabetical section letters.
+export function letterBucket(term) {
+  const t = String(term || "").trim();
+  if (!t) return "#";
+  const first = t[0];
+  return /[a-zA-Z]/.test(first) ? first.toUpperCase() : "#";
+}
+
+// Group entries into a sorted list of `{ letter, entries }`. "#"
+// (non-letter) sorts last so the alphabet reads left-to-right and the
+// catch-all bucket is below.
+export function groupByLetter(entries) {
+  const buckets = new Map();
+  for (const e of entries || []) {
+    if (!e || !e.term) continue;
+    const k = letterBucket(e.term);
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(e);
+  }
+  const out = [];
+  for (const [letter, list] of buckets) {
+    list.sort((a, b) =>
+      String(a.term).toLowerCase().localeCompare(String(b.term).toLowerCase()),
+    );
+    out.push({ letter, entries: list });
+  }
+  out.sort((a, b) => {
+    if (a.letter === "#") return 1;
+    if (b.letter === "#") return -1;
+    return a.letter.localeCompare(b.letter);
+  });
+  return out;
+}
+
+// Case-insensitive substring filter across term + definition + example.
+// Empty query returns the input untouched.
+export function filterEntries(entries, query) {
+  const q = String(query || "").trim().toLowerCase();
+  if (!q) return entries || [];
+  return (entries || []).filter((e) => {
+    if (!e) return false;
+    const t = String(e.term || "").toLowerCase();
+    const d = String(e.definition || "").toLowerCase();
+    const ex = String(e.example || "").toLowerCase();
+    return t.includes(q) || d.includes(q) || ex.includes(q);
+  });
+}
+
+// Compact relative date — "2 minutes ago" / "3 days ago" / "May 11, 2026".
+// Falls back to the original ISO string if parsing fails.
+export function formatRelativeDate(isoString, nowMs = Date.now()) {
+  if (!isoString) return "";
+  const t = Date.parse(isoString);
+  if (!Number.isFinite(t)) return String(isoString);
+  const diff = nowMs - t;
+  const min = 60 * 1000;
+  const hr = 60 * min;
+  const day = 24 * hr;
+  if (diff < min) return "just now";
+  if (diff < hr) {
+    const n = Math.floor(diff / min);
+    return `${n} minute${n === 1 ? "" : "s"} ago`;
+  }
+  if (diff < day) {
+    const n = Math.floor(diff / hr);
+    return `${n} hour${n === 1 ? "" : "s"} ago`;
+  }
+  if (diff < 7 * day) {
+    const n = Math.floor(diff / day);
+    return `${n} day${n === 1 ? "" : "s"} ago`;
+  }
+  // Older than a week — show absolute date so the user can orient.
+  const d = new Date(t);
+  return d.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
+// Small util shared with the card body — keeps the preview a fixed
+// length so cards stay the same visual weight on the row.
+export function truncate(s, max) {
+  const str = String(s || "");
+  return str.length > max ? `${str.slice(0, max - 1).trimEnd()}…` : str;
+}
+
+// =============================================================================
+// DOM render
+// =============================================================================
+
+function hostnameOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
 
 function escapeHtml(s) {
   return String(s || "")
@@ -12,142 +140,410 @@ function escapeHtml(s) {
     .replace(/'/g, "&#39;");
 }
 
-function hostnameOf(url) {
-  try {
-    return new URL(url).hostname;
-  } catch {
-    return "";
+function makeCard(entry) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "glossary-card";
+  btn.dataset.term = entry.term.toLowerCase();
+  btn.dataset.source = entry.source === "ai" ? "ai" : "manual";
+  btn.setAttribute("aria-label", `${entry.term}. Open detail`);
+
+  const term = document.createElement("div");
+  term.className = "glossary-card-term";
+  term.textContent = entry.term;
+
+  const def = document.createElement("div");
+  def.className = "glossary-card-def";
+  def.textContent = truncate(entry.definition, DEFINITION_PREVIEW_CHARS);
+
+  const source = document.createElement("div");
+  source.className = "glossary-card-source";
+  const host = hostnameOf(entry.source_url);
+  source.textContent = host ? `from ${host}` : "";
+
+  btn.append(term, def, source);
+  btn.addEventListener("click", () => openModal(entry.term, btn));
+  return btn;
+}
+
+function makeRow(entries, ariaLabel) {
+  const row = document.createElement("div");
+  row.className = "glossary-row";
+  row.setAttribute("role", "list");
+  if (ariaLabel) row.setAttribute("aria-label", ariaLabel);
+  for (const e of entries) {
+    const card = makeCard(e);
+    card.setAttribute("role", "listitem");
+    row.appendChild(card);
+  }
+  // Mouse-wheel horizontal scrolling on platforms where the trackpad
+  // delivers a vertical delta — converts wheel-y into scroll-x so the
+  // user doesn't need to shift-scroll.
+  row.addEventListener(
+    "wheel",
+    (e) => {
+      if (e.deltaY !== 0 && e.deltaX === 0) {
+        row.scrollLeft += e.deltaY;
+        e.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+  // Arrow-key scroll when the row itself has focus (rare, but cheap to
+  // wire). Cards inside have their own tab order; this is for when the
+  // user tabs onto the row container via TalkBack/VoiceOver.
+  row.tabIndex = -1;
+  return row;
+}
+
+function renderGrouped(grid, entries) {
+  const groups = groupByLetter(entries);
+  for (const { letter, entries: list } of groups) {
+    const section = document.createElement("section");
+    section.className = "glossary-section";
+    section.setAttribute("aria-label", `Terms starting with ${letter}`);
+
+    const letterEl = document.createElement("div");
+    letterEl.className = "glossary-letter";
+    letterEl.textContent = letter;
+
+    section.appendChild(letterEl);
+    section.appendChild(makeRow(list, `Terms starting with ${letter}`));
+    grid.appendChild(section);
   }
 }
 
-function matchesQuery(entry, q) {
-  if (!q) return true;
-  const needle = q.toLowerCase();
-  return (
-    entry.term.toLowerCase().includes(needle) ||
-    (entry.definition || "").toLowerCase().includes(needle) ||
-    (entry.example || "").toLowerCase().includes(needle)
-  );
-}
+function renderResults(grid, entries) {
+  const section = document.createElement("section");
+  section.className = "glossary-section";
+  section.setAttribute("aria-label", "Search results");
 
-function renderRead(entry) {
-  const source = entry.source === "ai" ? "ai" : "manual";
-  const sourceLabel = source === "ai" ? "AI" : "Manual";
-  return `
-    <div class="entry-head">
-      <h2 class="entry-term">${escapeHtml(entry.term)}</h2>
-      <span class="entry-source-badge" data-source="${source}">${sourceLabel}</span>
-    </div>
-    <p class="entry-definition">${escapeHtml(entry.definition || "")}</p>
-    ${entry.example ? `<p class="entry-example">${escapeHtml(entry.example)}</p>` : ""}
-    <div class="entry-meta">
-      ${entry.source_url ? `<a href="${escapeHtml(entry.source_url)}" target="_blank" rel="noreferrer">${escapeHtml(entry.source_title || hostnameOf(entry.source_url))}</a>` : ""}
-    </div>
-    <div class="entry-actions">
-      <button data-act="edit">Edit</button>
-      <button data-act="delete" class="danger">Delete</button>
-    </div>
-  `;
-}
+  const label = document.createElement("div");
+  label.className = "glossary-letter";
+  label.textContent = "Results";
+  label.style.fontSize = "1.25rem";
+  label.style.letterSpacing = "0.04em";
+  label.style.textTransform = "uppercase";
+  label.style.opacity = "0.7";
 
-function renderEdit(entry) {
-  return `
-    <div class="entry-edit">
-      <input type="text" data-field="term" value="${escapeHtml(entry.term)}" maxlength="100" />
-      <textarea data-field="definition" maxlength="1500">${escapeHtml(entry.definition || "")}</textarea>
-      <input type="text" data-field="example" value="${escapeHtml(entry.example || "")}" placeholder="Example (optional)" maxlength="400" />
-    </div>
-    <div class="entry-actions">
-      <button class="primary" data-act="save">Save</button>
-      <button data-act="cancel">Cancel</button>
-    </div>
-  `;
+  section.appendChild(label);
+  section.appendChild(makeRow(entries, "Search results"));
+  grid.appendChild(section);
 }
 
 async function render() {
-  const list = document.getElementById("entries");
-  const empty = document.getElementById("emptyState");
-  const count = document.getElementById("countTag");
-  const all = await store.listEntries();
-  const visible = all.filter((e) => matchesQuery(e, state.query));
+  const grid = document.getElementById("grid");
+  const empty = document.getElementById("empty-state");
+  const noResults = document.getElementById("no-results");
+  const countTag = document.getElementById("countTag");
 
-  count.textContent = all.length
-    ? `${all.length} term${all.length === 1 ? "" : "s"}`
+  grid.innerHTML = "";
+
+  const all = state.entries;
+  countTag.textContent = all.length
+    ? `${all.length} term${all.length === 1 ? "" : "s"} saved`
     : "";
-  empty.hidden = all.length > 0;
-  list.innerHTML = "";
 
-  for (const entry of visible) {
-    const li = document.createElement("li");
-    li.className = "entry";
-    li.dataset.key = entry.term.toLowerCase();
-    const editing = state.editingKey === li.dataset.key;
-    li.innerHTML = editing ? renderEdit(entry) : renderRead(entry);
+  if (all.length === 0) {
+    empty.hidden = false;
+    noResults.hidden = true;
+    return;
+  }
+  empty.hidden = true;
 
-    // Action wiring.
-    li.querySelectorAll("[data-act]").forEach((btn) => {
-      const act = btn.dataset.act;
-      btn.addEventListener("click", async () => {
-        if (act === "edit") {
-          state.editingKey = li.dataset.key;
-          await render();
-        } else if (act === "cancel") {
-          state.editingKey = null;
-          await render();
-        } else if (act === "save") {
-          const term = li.querySelector('[data-field="term"]').value.trim();
-          const def = li.querySelector('[data-field="definition"]').value.trim();
-          const ex = li.querySelector('[data-field="example"]').value.trim();
-          if (!term || !def) return; // silently no-op on incomplete save
-          // If the term text itself changed, treat it as rename: delete
-          // the old key and save under the new one.
-          const newKey = term.toLowerCase();
-          if (newKey !== li.dataset.key) {
-            await store.deleteEntry(entry.term);
-            await store.saveEntry({
-              ...entry,
-              term,
-              definition: def,
-              example: ex || null,
-              manually_edited: true,
-            });
-          } else {
-            await store.updateEntry(entry.term, {
-              term,
-              definition: def,
-              example: ex || null,
-              manually_edited: true,
-            });
-          }
-          state.editingKey = null;
-          await render();
-        } else if (act === "delete") {
-          if (!confirm(`Delete "${entry.term}" from your glossary?`)) return;
-          await store.deleteEntry(entry.term);
-          await render();
-        }
-      });
-    });
-
-    list.appendChild(li);
+  if (state.query) {
+    const visible = filterEntries(all, state.query);
+    if (visible.length === 0) {
+      noResults.hidden = false;
+      document.getElementById("no-results-query").textContent = state.query;
+      return;
+    }
+    noResults.hidden = true;
+    renderResults(grid, visible);
+  } else {
+    noResults.hidden = true;
+    renderGrouped(grid, all);
   }
 }
 
-document.getElementById("search").addEventListener("input", (e) => {
-  state.query = e.target.value.trim();
-  render();
-});
-
-// Re-render when storage changes (the popup in another tab might have
-// saved a new entry while this page is open).
-try {
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local") return;
-    if (!changes || !changes.glossary_entries) return;
-    render();
-  });
-} catch {
-  /* swallow */
+async function loadAndRender() {
+  state.entries = await store.listEntries();
+  await render();
 }
 
-render().catch((err) => console.error("[herding-cats glossary]", err));
+// =============================================================================
+// Search
+// =============================================================================
+
+function _debounce(fn, ms) {
+  let t = null;
+  return (...args) => {
+    if (t) clearTimeout(t);
+    t = setTimeout(() => {
+      t = null;
+      fn(...args);
+    }, ms);
+  };
+}
+
+function wireSearch() {
+  const input = document.getElementById("search");
+  const clear = document.getElementById("searchClear");
+  const apply = _debounce((value) => {
+    state.query = value.trim();
+    clear.hidden = state.query.length === 0;
+    render();
+  }, SEARCH_DEBOUNCE_MS);
+  input.addEventListener("input", (e) => apply(e.target.value));
+  clear.addEventListener("click", () => {
+    input.value = "";
+    state.query = "";
+    clear.hidden = true;
+    render();
+    input.focus();
+  });
+}
+
+// =============================================================================
+// Modal — detail / edit / delete
+// =============================================================================
+
+function _focusableInsideModal() {
+  const modal = document.getElementById("modal");
+  return Array.from(
+    modal.querySelectorAll(
+      'button:not([hidden]), input:not([hidden]), textarea:not([hidden]), [tabindex]:not([tabindex="-1"])',
+    ),
+  ).filter((el) => !el.hasAttribute("hidden") && !el.disabled);
+}
+
+function _trapFocus(e) {
+  if (e.key !== "Tab") return;
+  const focusables = _focusableInsideModal();
+  if (focusables.length === 0) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    last.focus();
+    e.preventDefault();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    first.focus();
+    e.preventDefault();
+  }
+}
+
+function _onModalKeydown(e) {
+  if (e.key === "Escape") {
+    closeModal();
+    return;
+  }
+  _trapFocus(e);
+}
+
+function openModal(term, returnFocusEl) {
+  const entry = state.entries.find(
+    (e) => e.term.toLowerCase() === String(term).toLowerCase(),
+  );
+  if (!entry) return;
+
+  state.modalEntryKey = entry.term.toLowerCase();
+  state.modalMode = "view";
+  state.modalReturnFocus = returnFocusEl || null;
+
+  _populateView(entry);
+  _showModal();
+}
+
+function _showModal() {
+  const backdrop = document.getElementById("modal-backdrop");
+  const modal = document.getElementById("modal");
+  backdrop.hidden = false;
+  backdrop.setAttribute("aria-hidden", "false");
+  modal.hidden = false;
+  document.addEventListener("keydown", _onModalKeydown);
+  backdrop.addEventListener("click", closeModal, { once: true });
+
+  // Default focus on close button — non-destructive, keyboard-reachable.
+  setTimeout(() => {
+    document.getElementById("modal-close").focus();
+  }, 0);
+}
+
+function closeModal() {
+  const backdrop = document.getElementById("modal-backdrop");
+  const modal = document.getElementById("modal");
+  backdrop.hidden = true;
+  backdrop.setAttribute("aria-hidden", "true");
+  modal.hidden = true;
+  document.removeEventListener("keydown", _onModalKeydown);
+
+  const ret = state.modalReturnFocus;
+  state.modalEntryKey = null;
+  state.modalMode = "view";
+  state.modalReturnFocus = null;
+
+  if (ret && typeof ret.focus === "function") {
+    try {
+      ret.focus();
+    } catch {
+      /* element gone — swallow */
+    }
+  }
+}
+
+function _populateView(entry) {
+  document.getElementById("modal-term").textContent = entry.term;
+  const badge = document.getElementById("modal-source-badge");
+  badge.textContent = entry.source === "ai" ? "AI" : "Manual";
+  badge.dataset.source = entry.source === "ai" ? "ai" : "manual";
+
+  document.getElementById("modal-def").textContent = entry.definition || "";
+  const ex = document.getElementById("modal-example");
+  if (entry.example) {
+    ex.textContent = `"${entry.example}"`;
+    ex.hidden = false;
+  } else {
+    ex.hidden = true;
+  }
+
+  const synsEl = document.getElementById("modal-synonyms");
+  synsEl.innerHTML = "";
+  if (Array.isArray(entry.synonyms) && entry.synonyms.length > 0) {
+    for (const s of entry.synonyms) {
+      const li = document.createElement("li");
+      li.textContent = s;
+      synsEl.appendChild(li);
+    }
+    synsEl.hidden = false;
+  } else {
+    synsEl.hidden = true;
+  }
+
+  const source = document.getElementById("modal-source");
+  if (entry.source_url) {
+    const label = escapeHtml(entry.source_title || hostnameOf(entry.source_url));
+    source.innerHTML = `From: <a href="${escapeHtml(entry.source_url)}" target="_blank" rel="noreferrer">${label}</a>`;
+  } else {
+    source.textContent = "";
+  }
+  document.getElementById("modal-captured").textContent = entry.captured_at
+    ? `Captured ${formatRelativeDate(entry.captured_at)}`
+    : "";
+
+  // View/edit visibility toggle.
+  document.getElementById("modal-view").hidden = false;
+  document.getElementById("modal-edit").hidden = true;
+  document.getElementById("modal-actions-view").hidden = false;
+  document.getElementById("modal-actions-edit").hidden = true;
+}
+
+function _populateEdit(entry) {
+  document.getElementById("edit-term").value = entry.term;
+  document.getElementById("edit-def").value = entry.definition || "";
+  document.getElementById("edit-example").value = entry.example || "";
+  document.getElementById("modal-view").hidden = true;
+  document.getElementById("modal-edit").hidden = false;
+  document.getElementById("modal-actions-view").hidden = true;
+  document.getElementById("modal-actions-edit").hidden = false;
+  setTimeout(() => document.getElementById("edit-term").focus(), 0);
+}
+
+function wireModal() {
+  document.getElementById("modal-close").addEventListener("click", closeModal);
+  document.getElementById("modal-edit-btn").addEventListener("click", () => {
+    if (!state.modalEntryKey) return;
+    const entry = state.entries.find(
+      (e) => e.term.toLowerCase() === state.modalEntryKey,
+    );
+    if (!entry) return;
+    state.modalMode = "edit";
+    _populateEdit(entry);
+  });
+  document.getElementById("modal-cancel-btn").addEventListener("click", () => {
+    if (!state.modalEntryKey) return;
+    const entry = state.entries.find(
+      (e) => e.term.toLowerCase() === state.modalEntryKey,
+    );
+    if (!entry) return;
+    state.modalMode = "view";
+    _populateView(entry);
+  });
+  document.getElementById("modal-save-btn").addEventListener("click", async () => {
+    if (!state.modalEntryKey) return;
+    const existing = state.entries.find(
+      (e) => e.term.toLowerCase() === state.modalEntryKey,
+    );
+    if (!existing) return;
+    const newTerm = document.getElementById("edit-term").value.trim();
+    const newDef = document.getElementById("edit-def").value.trim();
+    const newEx = document.getElementById("edit-example").value.trim();
+    if (!newTerm || !newDef) return; // silent no-op on incomplete save
+    const oldKey = state.modalEntryKey;
+    if (newTerm.toLowerCase() !== oldKey) {
+      // Rename: delete old, save new under the new key.
+      await store.deleteEntry(existing.term);
+      await store.saveEntry({
+        ...existing,
+        term: newTerm,
+        definition: newDef,
+        example: newEx || null,
+        manually_edited: true,
+      });
+    } else {
+      await store.updateEntry(existing.term, {
+        term: newTerm,
+        definition: newDef,
+        example: newEx || null,
+        manually_edited: true,
+      });
+    }
+    await loadAndRender();
+    // Re-anchor the modal to the (possibly renamed) entry.
+    state.modalEntryKey = newTerm.toLowerCase();
+    state.modalMode = "view";
+    const updated = state.entries.find(
+      (e) => e.term.toLowerCase() === state.modalEntryKey,
+    );
+    if (updated) _populateView(updated);
+  });
+  document.getElementById("modal-delete-btn").addEventListener("click", async () => {
+    if (!state.modalEntryKey) return;
+    const entry = state.entries.find(
+      (e) => e.term.toLowerCase() === state.modalEntryKey,
+    );
+    if (!entry) return;
+    if (!confirm(`Delete "${entry.term}" from your glossary?`)) return;
+    await store.deleteEntry(entry.term);
+    closeModal();
+    await loadAndRender();
+  });
+}
+
+// =============================================================================
+// Bootstrap
+// =============================================================================
+
+async function main() {
+  store = new GlossaryStore();
+  wireSearch();
+  wireModal();
+  await loadAndRender();
+
+  // Cross-tab sync — saving in another tab updates this one without a reload.
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local") return;
+      if (!changes || !changes.glossary_entries) return;
+      loadAndRender();
+    });
+  } catch {
+    /* swallow — vitest / file:// preview won't have chrome.storage */
+  }
+}
+
+// Guard `main()` to a real chrome context so vitest can import the pure
+// helpers (letterBucket, groupByLetter, filterEntries, formatRelativeDate,
+// truncate) without booting the DOM render path.
+if (typeof window !== "undefined" && window.document && window.document.getElementById) {
+  main().catch((err) => console.error("[herding-cats glossary]", err));
+}

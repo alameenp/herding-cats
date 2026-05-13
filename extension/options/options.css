@@ -218,17 +218,15 @@ button.primary:disabled {
 .muted { color: var(--brand-text-muted); }
 .small { font-size: 12px; }
 
-/* "Demo tools" + "Developer settings" disclosures in the Settings
- * sidebar — kept low-contrast on purpose so they don't compete with
+/* "Developer settings" disclosure at the bottom of the Settings
+ * sidebar — kept low-contrast on purpose so it doesn't compete with
  * the real settings above. No card background or border on the
  * collapsed state; just a quiet summary that opens to plain content. */
-.demo-block,
 .dev-settings {
   margin-top: 16px;
   border-top: 1px dashed var(--brand-border);
   padding-top: 12px;
 }
-.demo-block > summary,
 .dev-settings > summary {
   cursor: pointer;
   user-select: none;
@@ -494,6 +492,31 @@ button.primary:disabled {
 
 .summary-action {
   margin-top: 12px;
+}
+
+/* The auto-summary time picker now lives next to the manual
+ * Summarize button. Faint top border separates it from the action
+ * row above; sized to fit the right sidebar's narrower column. */
+.summary-schedule {
+  padding-top: 12px;
+  margin-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.summary-schedule label {
+  display: block;
+  margin: 0 0 4px;
+  color: var(--brand-text);
+  font-weight: 600;
+  font-size: 12px;
+}
+.summary-schedule p {
+  margin: 0 0 6px;
+}
+.summary-schedule input[type="time"] {
+  width: auto;
+  min-width: 110px;
+  padding: 6px 8px;
+  font-size: 12px;
 }
 
 .events {
