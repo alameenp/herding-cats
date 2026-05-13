@@ -31,6 +31,7 @@
         "https://chromewebstore.google.com/*"
       ],
       "js": ["content/glossary_popup.js"],
+      "css": ["content/glossary_popup.css"],
       "run_at": "document_idle"
     }
   ],
