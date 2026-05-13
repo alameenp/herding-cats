@@ -169,6 +169,33 @@ class ExtractGoalsResponse(BaseModel):
     all_items: list[ActionItem] = Field(default_factory=list, max_length=50)
 
 
+class GenerateDefinitionRequest(BaseModel):
+    """Single-term lookup driven from the in-page glossary popup. CONTEXT
+    is the surrounding sentence(s) the extension scraped from the page
+    near the user's selection — capped at 1000 chars so the prompt
+    stays small. GOALS is the user's active goal list, optional, used
+    to disambiguate terms that have multiple common meanings
+    (e.g. "bear" in a markets goal vs. an ecology goal)."""
+
+    term: str = Field(..., min_length=1, max_length=100)
+    context: str = Field("", max_length=1000)
+    url: str = Field("", max_length=2000)
+    page_title: str = Field("", max_length=300)
+    goals: list[str] = Field(default_factory=list, max_length=20)
+
+
+class GenerateDefinitionResponse(BaseModel):
+    """Glossary card payload. `definition` may be the empty string when
+    the LLM declined to define the term (proper noun it doesn't know
+    + no context); the extension surfaces that as "couldn't generate —
+    please type one manually" so the user still has a viable path."""
+
+    term: str = Field(..., min_length=1, max_length=100)
+    definition: str = Field("", max_length=1500)
+    example: Optional[str] = Field(None, max_length=400)
+    synonyms: list[str] = Field(default_factory=list, max_length=3)
+
+
 class SummaryRequest(BaseModel):
     """End-of-day review payload from the extension. The service worker
     builds this from chrome.storage.local at 8 PM and POSTs it to /summary;

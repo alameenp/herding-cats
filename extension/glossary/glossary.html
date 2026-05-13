@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Glossary — Herding Cats</title>
+    <link rel="stylesheet" href="glossary.css" />
+  </head>
+  <body>
+    <header class="page-header">
+      <img
+        src="../icons/icon-128.png"
+        alt=""
+        width="28"
+        height="28"
+        class="brand-logo"
+      />
+      <h1>Glossary</h1>
+      <span class="muted small" id="countTag"></span>
+      <div class="header-spacer"></div>
+      <input
+        id="search"
+        type="search"
+        placeholder="Search term or definition..."
+        autocomplete="off"
+      />
+    </header>
+
+    <main>
+      <p class="muted" id="emptyState" hidden>
+        No glossary entries yet. Right-click a word on any page → "Add to
+        glossary" to start.
+      </p>
+      <ul id="entries" class="entries"></ul>
+    </main>
+
+    <script type="module" src="glossary.js"></script>
+  </body>
+</html>

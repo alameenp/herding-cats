@@ -10,6 +10,7 @@ import {
   NUDGE_DELIVERY_OPTIONS,
   SUMMARY_QUOTA_PER_DAY,
 } from "../lib/config.js";
+import { GlossaryStore } from "../lib/glossary.js";
 import { GOAL_PREFILL_KEY, speakNudge } from "../lib/nudge.js";
 import {
   getLastNDaysCategoryMinutes,
@@ -780,6 +781,78 @@ function _notifyWorker(type) {
   }
 }
 
+// Demo seed — kept in sync with tests/fixtures/demo_glossary.json. The
+// fixture is the source-of-truth for tests; this inline copy avoids a
+// runtime fetch(.json) that web_accessible_resources would have to
+// permit. If you edit one, edit both.
+const _DEMO_GLOSSARY_ENTRIES = [
+  {
+    term: "FIR",
+    definition:
+      "FIR (Finite Impulse Response) is a type of digital filter whose output depends on a finite number of past input samples. FIR filters are popular in signal processing because they can be designed to have exactly linear phase, meaning all frequencies are delayed by the same amount.",
+    example:
+      "We applied a 64-tap FIR low-pass filter to smooth the noisy audio signal before downsampling.",
+    synonyms: ["finite impulse response filter", "non-recursive filter"],
+    source: "ai",
+  },
+  {
+    term: "IIR",
+    definition:
+      "IIR (Infinite Impulse Response) is a class of digital filter whose impulse response, in principle, never settles to zero. IIR filters are computationally cheap for a given frequency response but can have non-linear phase and are easier to make unstable than FIR filters.",
+    example:
+      "A second-order IIR Butterworth filter does the same job as a 64-tap FIR filter with a tenth of the multiplies.",
+    synonyms: ["recursive filter", "infinite impulse response filter"],
+    source: "manual",
+  },
+  {
+    term: "FFT",
+    definition:
+      "The Fast Fourier Transform is an algorithm that computes the Discrete Fourier Transform in O(n log n) time instead of the naive O(n²). It is the workhorse for moving signals between the time domain and the frequency domain.",
+    example:
+      "We took a 1024-point FFT of the audio frame to find the dominant frequency.",
+    synonyms: ["fast fourier transform", "Cooley–Tukey FFT"],
+    source: "ai",
+  },
+  {
+    term: "DSP",
+    definition:
+      "DSP (Digital Signal Processor) is a specialised microprocessor optimised for the multiply-accumulate operations at the heart of digital signal processing — convolutions, filters, FFTs, and the like.",
+    example: "The hearing aid's tiny DSP runs the noise-reduction filter at 24 kHz.",
+    synonyms: ["digital signal processor"],
+    source: "manual",
+  },
+  {
+    term: "LTI",
+    definition:
+      "LTI (Linear Time-Invariant) systems are a class of systems whose behaviour is fully described by their impulse response: linearity means scaling the input scales the output the same way, and time-invariance means a delay in the input causes the same delay in the output, no other change.",
+    example:
+      "Treat the room as an LTI system so we can convolve the dry signal with the measured impulse response.",
+    synonyms: ["linear time-invariant system"],
+    source: "ai",
+  },
+];
+
+async function _loadDemoGlossary() {
+  const gloss = new GlossaryStore();
+  const now = new Date("2026-05-11T10:00:00Z");
+  const sourceUrl = "https://en.wikipedia.org/wiki/Digital_signal_processing";
+  const sourceTitle = "Digital signal processing — Wikipedia";
+  let count = 0;
+  for (const entry of _DEMO_GLOSSARY_ENTRIES) {
+    await gloss.saveEntry({
+      ...entry,
+      source_url: sourceUrl,
+      source_title: sourceTitle,
+      // Stagger the captured_at so listEntries newest-first ordering is
+      // visually distinct in the demo.
+      captured_at: new Date(now.getTime() - count * 60_000).toISOString(),
+      manually_edited: false,
+    });
+    count += 1;
+  }
+  return count;
+}
+
 async function main() {
   const storage = new Storage();
 
@@ -897,6 +970,31 @@ async function main() {
   });
 
   document.getElementById("summarizeBtn").addEventListener("click", () => runManualSummary(storage));
+
+  // ---- Demo glossary loader (hidden under <details> in Settings) ----
+  document
+    .getElementById("loadDemoGlossary")
+    .addEventListener("click", async () => {
+      const btn = document.getElementById("loadDemoGlossary");
+      btn.disabled = true;
+      status("loadDemoGlossaryStatus", "Loading...");
+      try {
+        const n = await _loadDemoGlossary();
+        status(
+          "loadDemoGlossaryStatus",
+          `Imported ${n} term${n === 1 ? "" : "s"}.`,
+          "good",
+        );
+      } catch (err) {
+        status(
+          "loadDemoGlossaryStatus",
+          `✗ ${err.message || "import failed"}`,
+          "bad",
+        );
+      } finally {
+        btn.disabled = false;
+      }
+    });
 
   for (const btn of document.querySelectorAll(".period-btn")) {
     btn.addEventListener("click", async () => {

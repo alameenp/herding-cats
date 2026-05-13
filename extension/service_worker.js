@@ -488,6 +488,24 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
           });
         return true; // keep the message channel open for async sendResponse
       }
+      if (msg.type === "hc_glossary_generate") {
+        // Content scripts don't carry the BYO-key header, so they
+        // forward the request through the worker and we build the
+        // client here with the user's saved settings (URL + key).
+        (async () => {
+          try {
+            const api = await HerdingCatsAPI.fromStorage(new Storage());
+            const data = await api.generateDefinition(msg.body || {});
+            sendResponse({ ok: true, data });
+          } catch (err) {
+            sendResponse({
+              ok: false,
+              error: (err && err.message) || String(err),
+            });
+          }
+        })();
+        return true;
+      }
       return undefined;
     });
   }
@@ -529,6 +547,79 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
       } catch (err) {
         console.warn("[herding-cats] summary notification click failed", err);
       }
+    });
+  }
+
+  // Glossary context menus. Registered on install AND every worker
+  // boot — chrome.contextMenus state survives suspend/resume but NOT
+  // a full extension reload, and recreating with `id` that already
+  // exists throws. removeAll() first keeps the dance idempotent.
+  if (chrome.contextMenus) {
+    const installMenus = () => {
+      chrome.contextMenus.removeAll(() => {
+        chrome.contextMenus.create({
+          id: "herding-cats-root",
+          title: "Herding Cats",
+          contexts: ["all", "selection"],
+        });
+        chrome.contextMenus.create({
+          id: "hc-add-to-glossary",
+          parentId: "herding-cats-root",
+          title: "Add to glossary",
+          contexts: ["selection"],
+        });
+        chrome.contextMenus.create({
+          id: "hc-lookup-in-glossary",
+          parentId: "herding-cats-root",
+          title: "Look up in my glossary",
+          contexts: ["selection"],
+        });
+        chrome.contextMenus.create({
+          id: "hc-open-glossary",
+          parentId: "herding-cats-root",
+          title: "Open glossary",
+          contexts: ["all"],
+        });
+      });
+    };
+    installMenus();
+    if (chrome.runtime && chrome.runtime.onInstalled) {
+      chrome.runtime.onInstalled.addListener(installMenus);
+    }
+
+    chrome.contextMenus.onClicked.addListener((info, tab) => {
+      if (!info || !info.menuItemId) return;
+      if (info.menuItemId === "hc-open-glossary") {
+        const url = chrome.runtime.getURL("glossary/glossary.html");
+        chrome.tabs.create({ url }).catch(() => {});
+        return;
+      }
+      // Both Add and Lookup forward the selected text + page metadata
+      // to the content script, which owns the popup UI. The content
+      // script is injected via manifest content_scripts; if for some
+      // reason it isn't loaded (chrome:// page etc.), the
+      // tabs.sendMessage rejects and we swallow.
+      if (!tab || tab.id == null) return;
+      const selectionText = String(info.selectionText || "").trim();
+      if (!selectionText) return;
+      const cmd =
+        info.menuItemId === "hc-add-to-glossary"
+          ? "ADD"
+          : info.menuItemId === "hc-lookup-in-glossary"
+            ? "LOOKUP"
+            : null;
+      if (!cmd) return;
+      chrome.tabs
+        .sendMessage(tab.id, {
+          type: "hc_glossary",
+          cmd,
+          term: selectionText.slice(0, 100),
+          url: tab.url || "",
+          page_title: tab.title || "",
+        })
+        .catch((err) => {
+          console.warn("[herding-cats] glossary sendMessage failed", err);
+        });
     });
   }
 }

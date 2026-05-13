@@ -94,6 +94,48 @@ def log_compact(n_events: int, n_summaries: int, latency_ms: float) -> None:
         log.warning("mlflow log_compact failed: %s", e)
 
 
+_GLOSSARY_EXPERIMENT_NAME = "glossary_runs"
+
+
+# Same privacy contract as the other endpoint loggers: counts and
+# latency only. NEVER the term itself, the context window, or the LLM's
+# definition output — those are personal browsing context. The
+# `defined`/`synonyms_count` metrics are deliberately bounded shapes
+# (0/1, small int) that don't leak content.
+def log_glossary_generate(
+    *,
+    term_len: int,
+    context_len: int,
+    n_goals: int,
+    defined: bool,
+    synonyms_count: int,
+    latency_ms: float,
+) -> None:
+    try:
+        mlflow_auth.refresh_token_if_needed()
+        client = mlflow.tracking.MlflowClient()
+        exp = client.get_experiment_by_name(_GLOSSARY_EXPERIMENT_NAME)
+        exp_id = (
+            exp.experiment_id
+            if exp is not None
+            else client.create_experiment(_GLOSSARY_EXPERIMENT_NAME)
+        )
+        with mlflow.start_run(experiment_id=exp_id):
+            mlflow.log_params({"endpoint": "glossary_generate"})
+            mlflow.log_metrics(
+                {
+                    "term_len": float(term_len),
+                    "context_len": float(context_len),
+                    "n_goals": float(n_goals),
+                    "defined": 1.0 if defined else 0.0,
+                    "synonyms_count": float(synonyms_count),
+                    "latency_ms": float(latency_ms),
+                }
+            )
+    except Exception as e:
+        log.warning("mlflow log_glossary_generate failed: %s", e)
+
+
 _SUMMARY_EXPERIMENT_NAME = "summary_runs"
 
 

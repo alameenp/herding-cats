@@ -19,6 +19,7 @@ from app import abuse, mlflow_logger, summarizer
 from app.config import settings
 from app.constants import GUARDED_ORIGIN_PATH_SKIP
 from app.extractor import extract_goals_from_text
+from app.glossary import generate_definition
 from app.goals.aggregator import collect_goals
 from app.goals.base import Goal, UserContext
 from app.memory.compactor import compact_events
@@ -28,6 +29,8 @@ from app.schemas import (
     CompactResponse,
     ExtractGoalsRequest,
     ExtractGoalsResponse,
+    GenerateDefinitionRequest,
+    GenerateDefinitionResponse,
     HealthResponse,
     PredictRequest,
     PredictResponse,
@@ -476,3 +479,63 @@ def extract_goals_endpoint(
         abuse.add_to_budget(abuse.estimated_cost_per_call(settings.LLM_PROVIDER))
 
     return ExtractGoalsResponse(goals=goals, all_items=all_items)
+
+
+@app.post("/glossary/generate", response_model=GenerateDefinitionResponse)
+@limiter.limit(settings.RATE_LIMIT or settings.UNLIMITED_RATE)
+def glossary_generate_endpoint(
+    request: Request,
+    body: GenerateDefinitionRequest,
+    background_tasks: BackgroundTasks,
+):
+    """LLM-backed glossary card. One LLM call per request — same per-IP
+    daily quota + per-instance budget cap as /predict. The client tracks
+    its own per-user AI-generation cap (5/day default) in
+    chrome.storage.local; this endpoint only enforces server-side abuse
+    controls.
+
+    MLflow log is bounded counters + latency only — the term, context,
+    and definition text never leave the worker."""
+    if not classifier.is_loaded():
+        raise HTTPException(status_code=503, detail="Model not loaded")
+    if not classifier.check_llm():
+        raise HTTPException(status_code=503, detail="LLM provider not available")
+
+    byo = abuse.is_byo_key_request(request.headers)
+    ip = _client_ip(request)
+
+    if not byo and not abuse.check_and_increment_quota(
+        ip, settings.DAILY_QUOTA_PER_IP
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="daily quota exceeded — bring your own API key for unlimited use",
+        )
+    if not byo and not abuse.check_budget():
+        abuse.decrement_quota(ip)
+        raise HTTPException(
+            status_code=503, detail="service paused — daily budget reached"
+        )
+
+    start = time.perf_counter()
+    try:
+        response = generate_definition(classifier.llm, body)
+    except LLMUnavailable as e:
+        if not byo:
+            abuse.decrement_quota(ip)
+        raise HTTPException(status_code=503, detail=f"LLM unavailable: {e}")
+    latency_ms = (time.perf_counter() - start) * 1000.0
+
+    if not byo:
+        abuse.add_to_budget(abuse.estimated_cost_per_call(settings.LLM_PROVIDER))
+
+    background_tasks.add_task(
+        mlflow_logger.log_glossary_generate,
+        term_len=len(body.term),
+        context_len=len(body.context),
+        n_goals=len(body.goals),
+        defined=bool(response.definition),
+        synonyms_count=len(response.synonyms),
+        latency_ms=latency_ms,
+    )
+    return response
