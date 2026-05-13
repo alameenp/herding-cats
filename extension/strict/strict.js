@@ -8,7 +8,7 @@
 //   * The user's other open tabs grouped into PRODUCTIVE (primary
 //     cards) and NEUTRAL (smaller cards) so they can switch back to
 //     real work in one click rather than fishing through tab strips.
-//   * The user's active goals (each with optional workingUrl link).
+//   * The user's active goals (rendered as a plain list).
 //   * Two buttons: "Take me back for 5 minutes" + "Open my goals page".
 //     If no productive tabs are open, the goals button is promoted to
 //     the primary action.
@@ -162,19 +162,7 @@ function _renderGoals(goals) {
   empty.hidden = true;
   for (const g of goals) {
     const li = document.createElement("li");
-    if (g.workingUrl) {
-      const a = document.createElement("a");
-      a.href = g.workingUrl;
-      a.textContent = g.text;
-      a.rel = "noopener noreferrer";
-      li.appendChild(a);
-      const small = document.createElement("span");
-      small.className = "muted small";
-      small.textContent = ` ${g.workingUrl}`;
-      li.appendChild(small);
-    } else {
-      li.textContent = g.text;
-    }
+    li.textContent = g.text;
     ul.appendChild(li);
   }
 }

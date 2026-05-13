@@ -7,7 +7,6 @@ import {
   AUTO_SUMMARY_DEFAULT_TIME,
   DEFAULT_BACKEND_URL,
   NUDGE_DELIVERY_DEFAULT,
-  NUDGE_DELIVERY_OPTIONS,
   SUMMARY_QUOTA_PER_DAY,
 } from "../lib/config.js";
 import { GlossaryStore } from "../lib/glossary.js";
@@ -147,17 +146,11 @@ function _renderGoalRow(storage, goal) {
     await renderGoals(storage);
   });
 
-  const working = document.createElement("input");
-  working.type = "url";
-  working.className = "goal-working-url";
-  working.value = goal.workingUrl || "";
-  working.placeholder = "Optional working URL (suggested when strict mode redirects)";
-  working.addEventListener("change", async () => {
-    const v = working.value.trim();
-    await storage.updateGoal(goal.id, { workingUrl: v || null });
-  });
-
-  li.append(cb, text, dates, del, working);
+  // `workingUrl` used to render here as a per-goal URL input. Removed
+  // alongside the Strict-Mode redesign that shows the user's open
+  // productive tabs instead — the field stays in storage as a
+  // tombstone (see lib/storage.js) but no UI reads or writes it.
+  li.append(cb, text, dates, del);
   return li;
 }
 
@@ -233,13 +226,6 @@ async function renderSettings(storage) {
   document.getElementById("backendUrl").value = s.backendUrl || "";
   document.getElementById("backendUrl").placeholder = DEFAULT_BACKEND_URL;
   document.getElementById("userApiKey").value = s.userApiKey || "";
-
-  const stored = NUDGE_DELIVERY_OPTIONS.includes(s.nudgeDelivery)
-    ? s.nudgeDelivery
-    : NUDGE_DELIVERY_DEFAULT;
-  for (const r of document.querySelectorAll('#nudgeDelivery input[name="delivery"]')) {
-    r.checked = r.value === stored;
-  }
 
   document.getElementById("nudgeAudioEnabled").checked = Boolean(s.nudgeAudioEnabled);
   document.getElementById("userAliases").value = (s.userAliases || []).join(", ");
@@ -907,7 +893,6 @@ async function main() {
 
   // ---- Settings ------------------------------------------------------
   document.getElementById("saveSettings").addEventListener("click", async () => {
-    const delivery = document.querySelector('#nudgeDelivery input[name="delivery"]:checked');
     const aliasInput = document.getElementById("userAliases").value;
     const aliases = aliasInput
       .split(",")
@@ -919,7 +904,10 @@ async function main() {
     await storage.setSettings({
       backendUrl: document.getElementById("backendUrl").value.trim(),
       userApiKey: document.getElementById("userApiKey").value.trim(),
-      nudgeDelivery: delivery ? delivery.value : NUDGE_DELIVERY_DEFAULT,
+      // OS notifications were retired from the UI — every nudge fires
+      // as an in-page banner. The code path still honors hand-edited
+      // "both"/"os" values for power users who flip them in storage.
+      nudgeDelivery: NUDGE_DELIVERY_DEFAULT,
       nudgeAudioEnabled: document.getElementById("nudgeAudioEnabled").checked,
       userAliases: aliases,
       strictModeEnabled: document.getElementById("strictModeEnabled").checked,
