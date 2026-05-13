@@ -21,8 +21,11 @@
 //
 // All UI lives inside a single Shadow-DOM-less host node with the
 // `#hc-glossary-host` id so it can't conflict with the host page.
-// Styles are loaded via a <link rel="stylesheet"> pointed at the
-// web_accessible_resource glossary_popup.css.
+// Styles are injected by Chrome via manifest.content_scripts[0].css
+// (not a runtime <link> append) — that route uses the extension's
+// isolated style world and survives strict page CSP. The CSS file is
+// also kept under web_accessible_resources for any downstream tooling
+// that still expects a fetchable URL.
 
 (() => {
   const HOST_ID = "hc-glossary-host";
@@ -178,15 +181,11 @@
     host.style.zIndex = "2147483646";
     host.style.pointerEvents = "none";
     document.documentElement.appendChild(host);
-
-    try {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = chrome.runtime.getURL("content/glossary_popup.css");
-      document.documentElement.appendChild(link);
-    } catch {
-      /* swallow — page CSP may block, the popup degrades to unstyled */
-    }
+    // CSS is injected via manifest content_scripts.css — Chrome routes
+    // it through the extension's isolated style world, which bypasses
+    // the page CSP. The earlier <link rel="stylesheet"> trick failed
+    // on strict-CSP sites (claude.ai, github.com) where style-src
+    // 'self' blocks chrome-extension:// stylesheet loads.
     return host;
   }
 
