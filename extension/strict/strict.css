@@ -14,8 +14,8 @@ body {
 }
 
 main {
-  max-width: 560px;
-  margin: 12vh auto 0;
+  max-width: 880px;
+  margin: 8vh auto 0;
   padding: 32px 24px;
   text-align: center;
 }
@@ -101,3 +101,155 @@ button.primary:hover {
 .muted { color: var(--brand-text-muted); }
 .small { font-size: 12px; }
 .footnote { margin: 0; }
+
+/* -------------------------------------------------------------- */
+/* Open-tabs cards                                                 */
+/* -------------------------------------------------------------- */
+
+.tabs-section {
+  margin: 0 0 28px;
+  text-align: left;
+}
+.tabs-section h2,
+.tabs-section h3 {
+  text-align: center;
+  margin: 0 0 14px;
+}
+.tabs-section h3 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--brand-text-muted);
+  font-weight: 600;
+}
+
+/* Single-column on narrow viewports; 2-column above the 700px
+ * breakpoint called out in the spec. minmax(0, 1fr) lets long
+ * titles truncate instead of forcing the column to widen. */
+.tab-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+@media (min-width: 700px) {
+  .tab-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Productive cards — brand-primary background. The literal #292966
+ * matches the navy-purple our brand uses on the strict surface;
+ * --brand-bg is the page background so we tint up from it. */
+.tab-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: #292966;
+  border: 1px solid #3a3a78;
+  border-radius: 8px;
+  padding: 12px 14px;
+  cursor: pointer;
+  color: var(--brand-text);
+  text-align: left;
+  text-decoration: none;
+  font-family: inherit;
+  font-size: 14px;
+  transition: transform 80ms ease, border-color 80ms ease, background 80ms ease;
+}
+.tab-card:hover {
+  background: #33337a;
+  border-color: var(--brand-accent);
+  transform: translateY(-1px);
+}
+.tab-card:focus-visible {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: 2px;
+}
+
+/* Neutral cards — softer; we want them visibly secondary. */
+.tab-grid-secondary .tab-card {
+  background: #3a3a6e;
+  border-color: #4a4a82;
+  font-size: 13px;
+  padding: 10px 12px;
+}
+.tab-grid-secondary .tab-card:hover {
+  background: #45458a;
+}
+
+.tab-card-favicon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  background: var(--brand-bg);
+  object-fit: contain;
+}
+.tab-card-favicon-fallback {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  background: var(--brand-bg);
+  color: var(--brand-text-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+}
+
+.tab-card-body {
+  /* min-width: 0 lets the inner ellipsis kick in inside a flex item. */
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tab-card-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-card-host {
+  font-size: 11px;
+  color: var(--brand-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tab-card-goal {
+  display: inline-block;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  padding: 2px 6px;
+  border-radius: 10px;
+  background: var(--brand-accent);
+  color: var(--brand-text-on-accent);
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 0 0 auto;
+  margin-left: 8px;
+}
+
+.goals-heading { margin-top: 8px; }
+
+/* Empty productive state — promote the goals CTA to primary. */
+.actions.no-productive button#back {
+  background: var(--brand-surface);
+  color: var(--brand-text);
+  border-color: var(--brand-border);
+}
+.actions.no-productive button#goalsLink {
+  background: var(--brand-accent);
+  color: var(--brand-text-on-accent);
+  border-color: var(--brand-accent);
+  font-weight: 600;
+}
+.actions.no-productive button#goalsLink:hover {
+  background: var(--brand-accent-strong);
+  border-color: var(--brand-accent-strong);
+}
