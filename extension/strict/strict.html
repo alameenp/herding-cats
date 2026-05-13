@@ -20,7 +20,21 @@
         We redirected you because this page didn't match your active goals.
       </p>
 
-      <h2>Your active goals</h2>
+      <section id="productive-section" class="tabs-section" hidden>
+        <h2>Continue with what you were already doing</h2>
+        <div id="productive-grid" class="tab-grid"></div>
+      </section>
+
+      <section id="neutral-section" class="tabs-section" hidden>
+        <h3>Also open</h3>
+        <div id="neutral-grid" class="tab-grid tab-grid-secondary"></div>
+      </section>
+
+      <p id="no-productive" class="muted" hidden>
+        No productive tabs open right now.
+      </p>
+
+      <h2 class="goals-heading">Your active goals</h2>
       <ul id="goals" class="goals"></ul>
       <p class="muted small" id="goals-empty" hidden>
         You don't have any active goals right now. Open the goals page to

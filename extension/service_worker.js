@@ -148,6 +148,84 @@ export function cancelPendingTabUpdate(tabId) {
 }
 
 // ---------------------------------------------------------------------------
+// Strict mode helper — group the user's open tabs by their cached
+// classification so the redirect page can render "switch to one of
+// these" cards. Pure: takes already-fetched tabs + the cache dict, no
+// chrome.* deps. The message handler in the listener block below owns
+// the I/O.
+//
+// `cache` is the raw classification_cache dict (see
+// lib/classification-cache.js for the shape). Expired entries are
+// treated as if cached — the spec calls out "show what's cached" so
+// a stale-but-known verdict beats hiding the tab entirely.
+//
+// Bucket rules:
+//   * PRODUCTIVE cached       → productive bucket
+//   * NEUTRAL cached          → neutral bucket
+//   * cache miss / unknown    → neutral bucket with matched_goal: null
+//   * UNPRODUCTIVE / ESSENTIAL → skipped (UNPRODUCTIVE is what we just
+//                                redirected away from; ESSENTIAL pages
+//                                like banking aren't "what you should
+//                                be doing now" either)
+//
+// Tabs without a classifiable URL (chrome://, file://, denylist) are
+// skipped via shouldClassifyUrl. The current tab (`opts.skipTabId`)
+// and other-window incognito tabs are skipped explicitly.
+// ---------------------------------------------------------------------------
+
+export function groupTabsByClassification(tabs, cache, opts = {}) {
+  const skipTabId = opts.skipTabId == null ? null : opts.skipTabId;
+  const allowIncognito = Boolean(opts.allowIncognito);
+  const canon = opts.canonicalize || canonicalizeUrl;
+  const productive = [];
+  const neutral = [];
+
+  for (const tab of tabs || []) {
+    if (!tab || typeof tab !== "object") continue;
+    if (tab.id == null) continue;
+    if (skipTabId != null && tab.id === skipTabId) continue;
+    if (tab.incognito && !allowIncognito) continue;
+    if (!shouldClassifyUrl(tab.url)) continue;
+
+    let canonical;
+    try {
+      canonical = canon(tab.url);
+    } catch {
+      continue;
+    }
+    const entry = cache ? cache[canonical] : null;
+    const result = entry && entry.result ? entry.result : null;
+    const cls = result ? result.classification : null;
+
+    // Skip the two buckets that don't belong in "switch to this".
+    if (cls === "UNPRODUCTIVE" || cls === "ESSENTIAL") continue;
+
+    const card = {
+      tabId: tab.id,
+      windowId: tab.windowId,
+      url: tab.url,
+      title: tab.title || "",
+      favIconUrl: tab.favIconUrl || "",
+      hostname: _safeHostname(tab.url),
+      matched_goal: result && result.matched_goal ? result.matched_goal : null,
+    };
+
+    if (cls === "PRODUCTIVE") productive.push(card);
+    else neutral.push(card);
+  }
+
+  return { productive, neutral };
+}
+
+function _safeHostname(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Strict mode — opt-in "nuclear" redirect for UNPRODUCTIVE pages.
 // ---------------------------------------------------------------------------
 
@@ -487,6 +565,61 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
             sendResponse({ ok: false, error: String(err) });
           });
         return true; // keep the message channel open for async sendResponse
+      }
+      if (msg.type === "GET_OPEN_TABS_CLASSIFIED") {
+        // The strict page asks for this on load. We fan out to
+        // chrome.tabs.query + chrome.storage.local in parallel, then
+        // hand both into the pure grouper. sender.tab.id is the strict
+        // page's own tab — skip it so the user can't "switch to" the
+        // page they're already on.
+        (async () => {
+          try {
+            const skipTabId = sender && sender.tab ? sender.tab.id : null;
+            const allowIncognito =
+              sender && sender.tab ? Boolean(sender.tab.incognito) : false;
+            const [tabs, cache] = await Promise.all([
+              chrome.tabs.query({}),
+              new Storage().get("classification_cache", {}),
+            ]);
+            const grouped = groupTabsByClassification(tabs, cache || {}, {
+              skipTabId,
+              allowIncognito,
+            });
+            sendResponse({ ok: true, ...grouped });
+          } catch (err) {
+            sendResponse({
+              ok: false,
+              error: (err && err.message) || String(err),
+            });
+          }
+        })();
+        return true;
+      }
+      if (msg.type === "SWITCH_TO_TAB") {
+        // Called from the strict page when the user clicks a card.
+        // Activates the tab AND focuses its window — without the
+        // window.update step, clicking a tab in another window just
+        // activates it silently in the background.
+        (async () => {
+          try {
+            const { tabId, windowId } = msg;
+            if (typeof tabId !== "number") {
+              sendResponse({ ok: false, error: "tabId required" });
+              return;
+            }
+            await chrome.tabs.update(tabId, { active: true });
+            if (typeof windowId === "number") {
+              await chrome.windows.update(windowId, { focused: true });
+            }
+            sendResponse({ ok: true });
+          } catch (err) {
+            sendResponse({
+              ok: false,
+              error: (err && err.message) || String(err),
+            });
+          }
+        })();
+        return true;
       }
       if (msg.type === "hc_glossary_generate") {
         // Content scripts don't carry the BYO-key header, so they
