@@ -929,16 +929,31 @@
     return null;
   }
 
+  // Synthesise mouseenter / mouseleave semantics on top of the
+  // bubbling mouseover / mouseout pair. The ancestor walk above made
+  // these handlers fire on every child inside <hc-term> — on pages
+  // like Claude.ai whose text is wrapped in nested spans for syntax
+  // highlighting, micro-movements between sibling spans would
+  // otherwise constantly cancel and reset the 300 ms open timer so
+  // it never fires. relatedTarget is the element the mouse is coming
+  // FROM (mouseover) / going TO (mouseout); if it's inside the same
+  // hc-term, this is an internal cross, not a real enter/leave.
+
   function _onPageMouseover(e) {
     const raw = e.target;
     const t = _findHighlightAncestor(raw);
+    if (!t) return;
+    // Internal cross between two children of the same hc-term — ignore.
+    if (e.relatedTarget && t.contains(e.relatedTarget)) {
+      _dbg("mouseover:internal-skip", "term=" + t.dataset.term);
+      return;
+    }
     _dbg(
       "mouseover",
       "rawTag=" + (raw && raw.tagName),
-      "matched=" + Boolean(t),
-      t ? "term=" + t.dataset.term : "",
+      "matched=true",
+      "term=" + t.dataset.term,
     );
-    if (!t) return;
     if (hoverCloseTimer) {
       clearTimeout(hoverCloseTimer);
       hoverCloseTimer = null;
@@ -950,6 +965,19 @@
   function _onPageMouseout(e) {
     const t = _findHighlightAncestor(e.target);
     if (!t) return;
+    // Internal cross to another child of the same hc-term — not really
+    // leaving, ignore.
+    if (e.relatedTarget && t.contains(e.relatedTarget)) return;
+    // Moving from the term INTO the open tooltip — keep it open so the
+    // "Open card" button is reachable.
+    if (
+      e.relatedTarget &&
+      activeTooltip &&
+      activeTooltip.contains(e.relatedTarget)
+    ) {
+      return;
+    }
+    _dbg("mouseout", "term=" + t.dataset.term);
     if (hoverOpenTimer) {
       clearTimeout(hoverOpenTimer);
       hoverOpenTimer = null;
