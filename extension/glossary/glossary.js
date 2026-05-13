@@ -341,6 +341,10 @@ function _onModalKeydown(e) {
 }
 
 function openModal(term, returnFocusEl) {
+  // Explicit null/undefined guard. Without this, page-init code that
+  // accidentally passes nothing would silently render an empty modal
+  // when the entries-find returned undefined-coerced match.
+  if (term == null) return;
   const entry = state.entries.find(
     (e) => e.term.toLowerCase() === String(term).toLowerCase(),
   );
@@ -350,7 +354,9 @@ function openModal(term, returnFocusEl) {
   state.modalMode = "view";
   state.modalReturnFocus = returnFocusEl || null;
 
-  _populateView(entry);
+  // Always open in view mode — clear any leftover .is-editing from a
+  // previous open that closed mid-edit.
+  switchToViewMode(entry);
   _showModal();
 }
 
@@ -375,6 +381,9 @@ function closeModal() {
   backdrop.hidden = true;
   backdrop.setAttribute("aria-hidden", "true");
   modal.hidden = true;
+  // Reset the mode toggle so the next open starts in view mode even
+  // if the user closed mid-edit (via Esc, X, or backdrop click).
+  modal.classList.remove("is-editing");
   document.removeEventListener("keydown", _onModalKeydown);
 
   const ret = state.modalReturnFocus;
@@ -390,6 +399,10 @@ function closeModal() {
     }
   }
 }
+
+// View/edit visibility is driven by an `.is-editing` class on the
+// modal root — CSS hides the inactive panel + its action buttons.
+// Populate functions only write field values; they don't toggle.
 
 function _populateView(entry) {
   document.getElementById("modal-term").textContent = entry.term;
@@ -429,23 +442,29 @@ function _populateView(entry) {
   document.getElementById("modal-captured").textContent = entry.captured_at
     ? `Captured ${formatRelativeDate(entry.captured_at)}`
     : "";
-
-  // View/edit visibility toggle.
-  document.getElementById("modal-view").hidden = false;
-  document.getElementById("modal-edit").hidden = true;
-  document.getElementById("modal-actions-view").hidden = false;
-  document.getElementById("modal-actions-edit").hidden = true;
 }
 
 function _populateEdit(entry) {
   document.getElementById("edit-term").value = entry.term;
   document.getElementById("edit-def").value = entry.definition || "";
   document.getElementById("edit-example").value = entry.example || "";
-  document.getElementById("modal-view").hidden = true;
-  document.getElementById("modal-edit").hidden = false;
-  document.getElementById("modal-actions-view").hidden = true;
-  document.getElementById("modal-actions-edit").hidden = false;
+}
+
+// Public-ish mode switchers. The CSS `.glossary-modal.is-editing` rule
+// flips which body + action group renders; these helpers also refresh
+// the relevant fields and move focus to the right input/button so the
+// transition feels instantaneous.
+function switchToEditMode(entry) {
+  _populateEdit(entry);
+  document.getElementById("modal").classList.add("is-editing");
+  state.modalMode = "edit";
   setTimeout(() => document.getElementById("edit-term").focus(), 0);
+}
+
+function switchToViewMode(entry) {
+  _populateView(entry);
+  document.getElementById("modal").classList.remove("is-editing");
+  state.modalMode = "view";
 }
 
 function wireModal() {
@@ -456,8 +475,7 @@ function wireModal() {
       (e) => e.term.toLowerCase() === state.modalEntryKey,
     );
     if (!entry) return;
-    state.modalMode = "edit";
-    _populateEdit(entry);
+    switchToEditMode(entry);
   });
   document.getElementById("modal-cancel-btn").addEventListener("click", () => {
     if (!state.modalEntryKey) return;
@@ -465,8 +483,7 @@ function wireModal() {
       (e) => e.term.toLowerCase() === state.modalEntryKey,
     );
     if (!entry) return;
-    state.modalMode = "view";
-    _populateView(entry);
+    switchToViewMode(entry);
   });
   document.getElementById("modal-save-btn").addEventListener("click", async () => {
     if (!state.modalEntryKey) return;
@@ -500,11 +517,10 @@ function wireModal() {
     await loadAndRender();
     // Re-anchor the modal to the (possibly renamed) entry.
     state.modalEntryKey = newTerm.toLowerCase();
-    state.modalMode = "view";
     const updated = state.entries.find(
       (e) => e.term.toLowerCase() === state.modalEntryKey,
     );
-    if (updated) _populateView(updated);
+    if (updated) switchToViewMode(updated);
   });
   document.getElementById("modal-delete-btn").addEventListener("click", async () => {
     if (!state.modalEntryKey) return;
