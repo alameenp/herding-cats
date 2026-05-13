@@ -167,8 +167,14 @@ describe("nudge throttle", () => {
 
 describe("fireNudge", () => {
   let storage;
-  beforeEach(() => {
+  beforeEach(async () => {
     storage = new Storage(fakeChromeStorage());
+    // Tests in this block assert on `notifications.create` (the OS
+    // surface) without passing a `scripting` mock. The product
+    // default is `in_page` now, so we pin delivery to `os` here to
+    // keep these assertions meaningful. Dispatch-routing coverage
+    // lives in its own describe block below.
+    await storage.setSettings({ nudgeDelivery: "os" });
   });
 
   it("does not fire when nudge is null/empty", async () => {
@@ -395,7 +401,7 @@ describe("fireNudge dispatch routing", () => {
     expect(scripting.executeScript).toHaveBeenCalled();
   });
 
-  it("default (no setting) is 'both'", async () => {
+  it("default (no setting) is 'in_page' — banner only, no OS notification", async () => {
     const notifications = fakeNotifications();
     const scripting = fakeScripting();
 
@@ -406,7 +412,8 @@ describe("fireNudge dispatch routing", () => {
     );
 
     expect(r.delivery).toBe(NUDGE_DELIVERY_DEFAULT);
-    expect(notifications.create).toHaveBeenCalled();
+    expect(NUDGE_DELIVERY_DEFAULT).toBe("in_page");
+    expect(notifications.create).not.toHaveBeenCalled();
     expect(scripting.executeScript).toHaveBeenCalled();
   });
 
@@ -651,8 +658,13 @@ describe("speakNudge", () => {
 
 describe("fireNudge → speakNudge wiring", () => {
   let storage;
-  beforeEach(() => {
+  beforeEach(async () => {
     storage = new Storage(fakeChromeStorage());
+    // Same rationale as the "fireNudge" describe — these tests care
+    // about TTS, not the OS-vs-in-page split, but they don't mock
+    // `scripting`, so we pin delivery to `os` to exercise the OS path
+    // cleanly.
+    await storage.setSettings({ nudgeDelivery: "os" });
   });
 
   it("does NOT speak when nudgeAudioEnabled is false (default)", async () => {

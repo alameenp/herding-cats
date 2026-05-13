@@ -67,18 +67,6 @@
         </section>
 
         <section class="settings-block">
-          <h2>Backend</h2>
-          <label for="backendUrl">URL</label>
-          <input id="backendUrl" type="url" />
-          <label for="userApiKey">Your API key</label>
-          <input id="userApiKey" type="password" placeholder="sk-..." />
-          <div class="row">
-            <button id="testConnection">Test</button>
-            <span class="status" id="connStatus"></span>
-          </div>
-        </section>
-
-        <section class="settings-block">
           <h2>Toggles</h2>
 
           <label class="tone-option" for="strictModeEnabled">
@@ -95,21 +83,9 @@
             <span>Spoken nudges</span>
           </label>
 
-          <label>Nudge delivery</label>
-          <fieldset class="tone-group" id="nudgeDelivery">
-            <label class="tone-option">
-              <input type="radio" name="delivery" value="both" />
-              <span>Both</span>
-            </label>
-            <label class="tone-option">
-              <input type="radio" name="delivery" value="in_page" />
-              <span>In-page only</span>
-            </label>
-            <label class="tone-option">
-              <input type="radio" name="delivery" value="os" />
-              <span>OS only</span>
-            </label>
-          </fieldset>
+          <p class="muted small">
+            Nudges appear as a banner on the page you're viewing.
+          </p>
 
           <label for="autoSummaryTime">Auto-summary time</label>
           <p class="muted small">
@@ -139,6 +115,18 @@
             for the pitch demo. Overwrites existing entries with the
             same term.
           </p>
+        </details>
+
+        <details class="dev-settings">
+          <summary class="muted small">Developer settings</summary>
+          <label for="backendUrl">URL</label>
+          <input id="backendUrl" type="url" />
+          <label for="userApiKey">Your API key</label>
+          <input id="userApiKey" type="password" placeholder="sk-..." />
+          <div class="row">
+            <button id="testConnection">Test</button>
+            <span class="status" id="connStatus"></span>
+          </div>
         </details>
       </aside>
 

@@ -122,13 +122,20 @@ export const NUDGE_DELAY_MS = 5_000;
 export const NUDGE_THROTTLE_MS = 60 * 60 * 1000;
 
 // Where the nudge surfaces:
-//   "os"       — chrome.notifications only (relies on macOS allowing them)
+//   "os"       — chrome.notifications only (relies on the OS allowing them)
 //   "in_page"  — content-script-injected banner inside the page only
-//   "both"     — fire both. Default. The OS one survives if the user
-//                tabs away; the in-page banner is the loud, hard-to-miss
-//                version while they're still on the page.
-// Override per-user via chrome.storage.local["settings"].nudgeDelivery.
-export const NUDGE_DELIVERY_DEFAULT = "both";
+//   "both"     — fire both. The OS one survives if the user tabs away;
+//                the in-page banner is the loud version while they're
+//                still on the page.
+//
+// OS notifications were retired from the options UI in chore/options-
+// ui-cleanup — they depend on per-OS notification permissions that
+// the user has to configure outside Chrome, and the in-page banner is
+// the only delivery that worked reliably everywhere. The code paths
+// for "os" and "both" stay in lib/nudge.js so a power user who flips
+// the value via storage manipulation keeps the old behavior.
+// In-page is now the canonical default.
+export const NUDGE_DELIVERY_DEFAULT = "in_page";
 export const NUDGE_DELIVERY_OPTIONS = ["os", "in_page", "both"];
 
 // How long the in-page banner stays visible if the user doesn't dismiss

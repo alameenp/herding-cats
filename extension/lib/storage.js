@@ -146,21 +146,11 @@ export class Storage {
       await this.setGoals(migrated);
       return migrated;
     }
-    // Lazy-fill workingUrl=null on already-migrated goals so users with
-    // pre-strict-mode storage don't have a missing field. Idempotent —
-    // only persists when at least one goal needed the upgrade.
-    let needsBackfill = false;
-    const filled = raw.map((g) => {
-      if (g && typeof g === "object" && !("workingUrl" in g)) {
-        needsBackfill = true;
-        return { ...g, workingUrl: null };
-      }
-      return g;
-    });
-    if (needsBackfill) {
-      await this.setGoals(filled);
-    }
-    return filled;
+    // `workingUrl` is a deprecated field — Strict Mode no longer
+    // consumes it. We pass existing values through unchanged but no
+    // longer backfill or write fresh ones. Old goals without the
+    // field stay without it; old goals with it keep it.
+    return raw;
   }
 
   // Filter for goals that should currently be sent to /predict:
@@ -372,14 +362,17 @@ export class Storage {
 
 // Build a fresh Goal object. Falls back to a string-derived id when
 // crypto.randomUUID isn't available (very old runtimes / some test envs).
+//
+// `workingUrl` used to live here; it's deprecated and no longer
+// emitted. Storage still tolerates it on the way in, so a caller that
+// passes it doesn't crash — it just gets dropped from the new entry.
 export function newGoal(
   text,
-  { startDate = null, endDate = null, workingUrl = null, now = null } = {},
+  { startDate = null, endDate = null, now = null } = {},
 ) {
   return _newGoal(text, now || new Date().toISOString(), {
     startDate,
     endDate,
-    workingUrl,
   });
 }
 
@@ -391,10 +384,6 @@ function _newGoal(text, isoNow, opts = {}) {
     endDate: opts.endDate || null,
     createdAt: isoNow,
     completedAt: null,
-    // Optional URL to where the user actually works on this goal.
-    // When strict-mode redirects to strict.html, the page can show
-    // these as "go here instead" links if set.
-    workingUrl: opts.workingUrl || null,
   };
 }
 
