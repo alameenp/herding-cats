@@ -12,148 +12,429 @@ body {
   min-height: 100vh;
 }
 
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 18px 32px;
-  max-width: 1100px;
-  margin: 0 auto;
-}
-.page-header .brand-logo {
-  display: block;
-  border-radius: 6px;
-}
-.page-header h1 {
-  font-size: 22px;
-  margin: 0;
-  color: var(--brand-accent-strong);
-}
-.header-spacer { flex: 1 1 auto; }
-
-#search {
-  width: 280px;
-  padding: 8px 10px;
-  border: 1px solid var(--brand-border);
-  border-radius: 4px;
-  background: var(--brand-bg);
-  color: var(--brand-text);
-  font: inherit;
-}
-
-main {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 0 32px 48px;
-}
-
 .muted { color: var(--brand-text-muted); }
 .small { font-size: 12px; }
 
-.entries {
-  list-style: none;
+/* Visually hide content for sighted users while keeping it readable
+ * by assistive tech. Borrowed from the WCAG quick-reference recipe. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   padding: 0;
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
-.entry {
-  background: var(--brand-surface);
-  border: 1px solid var(--brand-border);
+/* ------------------------------------------------------------------ */
+/* Header                                                              */
+/* ------------------------------------------------------------------ */
+
+.glossary-header {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 36px 32px 12px;
+}
+.glossary-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.glossary-header .brand-logo {
+  display: block;
   border-radius: 8px;
+}
+.glossary-header-text { display: flex; align-items: baseline; gap: 12px; }
+.glossary-header h1 {
+  font-size: 28px;
+  margin: 0;
+  color: var(--brand-text);
+  letter-spacing: -0.01em;
+}
+
+/* Pill-shaped search input. Clear button overlays the right edge
+ * absolutely so it never pushes the input bounds when toggled. */
+.glossary-search {
+  position: relative;
+  max-width: 560px;
+}
+.glossary-search input {
+  width: 100%;
+  padding: 12px 40px 12px 18px;
+  border: 1px solid var(--brand-border);
+  border-radius: 999px;
+  background: var(--brand-surface);
+  color: var(--brand-text);
+  font: inherit;
+  font-size: 15px;
+}
+.glossary-search input:focus {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: 2px;
+  border-color: var(--brand-accent);
+}
+.search-clear {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--brand-text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.search-clear:hover {
+  background: var(--brand-border);
+  color: var(--brand-text);
+}
+
+/* ------------------------------------------------------------------ */
+/* Main grid                                                           */
+/* ------------------------------------------------------------------ */
+
+main {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 32px 48px;
+}
+.glossary-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* Each alphabetical section: a wide letter on the left, the horizontal
+ * row of cards on the right. Small viewports stack with the letter
+ * above its row. */
+.glossary-section {
+  display: grid;
+  grid-template-columns: 80px 1fr;
+  align-items: start;
+  gap: 16px;
+}
+.glossary-letter {
+  font-size: 3rem;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--brand-accent-strong);
+  opacity: 0.4;
+  text-align: center;
+  position: sticky;
+  top: 16px;
+  user-select: none;
+}
+@media (max-width: 720px) {
+  .glossary-section {
+    grid-template-columns: 1fr;
+  }
+  .glossary-letter {
+    text-align: left;
+    position: static;
+    font-size: 2rem;
+    margin-bottom: 4px;
+  }
+}
+
+/* Horizontally-scrolling card row. Hidden-but-styled scrollbar on
+ * webkit; thin native one on Firefox. scroll-snap keeps cards aligned
+ * to the start edge so a half-card never sits at the viewport gutter. */
+.glossary-row {
+  display: flex;
+  gap: 16px;
+  padding: 8px 4px 16px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+  scrollbar-color: var(--brand-border) transparent;
+}
+.glossary-row::-webkit-scrollbar {
+  height: 8px;
+}
+.glossary-row::-webkit-scrollbar-track {
+  background: transparent;
+}
+.glossary-row::-webkit-scrollbar-thumb {
+  background: var(--brand-border);
+  border-radius: 4px;
+}
+
+/* The cube card. Fixed 170x170 so we never lay out before content
+ * lands — keeps the row stable on first paint. */
+.glossary-card {
+  flex: 0 0 auto;
+  width: 170px;
+  height: 170px;
+  border-radius: 18px;
+  background: #292966;
+  color: var(--brand-text);
   padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  cursor: pointer;
+  scroll-snap-align: start;
+  border: 0;
+  text-align: left;
+  font-family: inherit;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.glossary-card:hover,
+.glossary-card:focus-visible {
+  transform: scale(1.03);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  outline: none;
+}
+.glossary-card:focus-visible {
+  box-shadow: 0 0 0 2px var(--brand-accent), 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
-.entry-head {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.entry-term {
-  font-size: 16px;
+.glossary-card-term {
   font-weight: 700;
+  font-size: 1rem;
   color: var(--brand-text);
-  margin: 0;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.entry-source-badge {
-  font-size: 10px;
-  letter-spacing: 0.05em;
+.glossary-card-def {
+  font-size: 0.875rem;
+  color: #a3a3cc;
+  line-height: 1.4;
+  /* Three-line clamp. -webkit-line-clamp is the de-facto cross-browser
+   * shorthand; the explicit display+orient is required. */
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.glossary-card-source {
+  font-size: 0.75rem;
+  color: var(--brand-text-muted);
+  margin-top: auto;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.glossary-card-badge {
+  position: absolute;
+  font-size: 9px;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
-  padding: 2px 6px;
-  border-radius: 10px;
+}
+
+.glossary-card[data-source="ai"] .glossary-card-term::after {
+  content: " AI";
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--brand-accent);
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* ------------------------------------------------------------------ */
+/* Empty states                                                        */
+/* ------------------------------------------------------------------ */
+
+.glossary-empty {
+  text-align: center;
+  padding: 48px 24px;
+  max-width: 520px;
+  margin: 32px auto;
+}
+.glossary-empty-icon {
+  font-size: 48px;
+  margin-bottom: 12px;
+  opacity: 0.6;
+}
+.glossary-empty h2 {
+  font-size: 18px;
+  margin: 0 0 8px;
+  color: var(--brand-text);
+}
+.glossary-empty p {
+  margin: 0;
+  font-size: 14px;
+}
+
+/* ------------------------------------------------------------------ */
+/* Modal                                                               */
+/* ------------------------------------------------------------------ */
+
+.glossary-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 10, 25, 0.6);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  z-index: 9000;
+}
+.glossary-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(600px, 92vw);
+  max-height: 80vh;
+  background: var(--brand-surface);
+  border: 1px solid var(--brand-border);
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  z-index: 9001;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
+}
+.glossary-modal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 20px 8px;
+}
+.glossary-modal-term {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0;
+  flex: 1 1 auto;
+  word-break: break-word;
+  min-width: 0;
+}
+.glossary-modal-badge {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
   background: var(--brand-border);
   color: var(--brand-text-muted);
+  flex: 0 0 auto;
 }
-.entry-source-badge[data-source="ai"] {
+.glossary-modal-badge[data-source="ai"] {
   background: var(--brand-accent);
   color: var(--brand-text-on-accent);
 }
-
-.entry-definition,
-.entry-example {
-  font-size: 13px;
-  line-height: 1.5;
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-.entry-example {
+.glossary-modal-icon {
+  background: transparent;
+  border: 0;
   color: var(--brand-text-muted);
-  font-style: italic;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+.glossary-modal-icon:hover {
+  background: var(--brand-border);
+  color: var(--brand-text);
 }
 
-.entry-edit input,
-.entry-edit textarea {
-  width: 100%;
-  padding: 6px 8px;
+.glossary-modal-body {
+  padding: 8px 20px 16px;
+  overflow-y: auto;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.glossary-modal-def {
+  font-size: 14px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  margin: 0;
+}
+.glossary-modal-example {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--brand-text-muted);
+  margin: 0;
+}
+.glossary-modal-synonyms {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.glossary-modal-synonyms li {
+  padding: 2px 10px;
   border: 1px solid var(--brand-border);
-  border-radius: 4px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--brand-text-muted);
+}
+.glossary-modal-source a {
+  color: var(--brand-accent);
+}
+.glossary-modal-captured { margin: 0; }
+
+.glossary-modal-label {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  font-weight: 600;
+  color: var(--brand-text-muted);
+  display: block;
+  margin: 8px 0 4px;
+}
+.glossary-modal-input,
+.glossary-modal-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--brand-border);
+  border-radius: 6px;
   background: var(--brand-bg);
   color: var(--brand-text);
   font: inherit;
-  margin-bottom: 6px;
 }
-.entry-edit textarea {
-  min-height: 90px;
+.glossary-modal-textarea {
   resize: vertical;
+  min-height: 120px;
+  line-height: 1.5;
+}
+.glossary-modal-input:focus,
+.glossary-modal-textarea:focus {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: -1px;
+  border-color: var(--brand-accent);
 }
 
-.entry-meta {
-  font-size: 11px;
-  color: var(--brand-text-muted);
-  word-break: break-all;
-}
-.entry-meta a {
-  color: var(--brand-text-muted);
-}
-
-.entry-actions {
+.glossary-modal-foot {
   display: flex;
+  justify-content: flex-end;
   gap: 8px;
-  margin-top: 4px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--brand-border);
 }
-.entry-actions button {
+.glossary-modal-foot button {
   background: var(--brand-bg);
   color: var(--brand-text);
   border: 1px solid var(--brand-border);
-  border-radius: 4px;
-  padding: 4px 10px;
-  font-size: 12px;
+  border-radius: 6px;
+  padding: 6px 14px;
+  font: inherit;
   cursor: pointer;
 }
-.entry-actions button:hover { background: var(--brand-border); }
-.entry-actions button.primary {
+.glossary-modal-foot button:hover { background: var(--brand-border); }
+.glossary-modal-foot button.primary {
   background: var(--brand-accent);
   color: var(--brand-text-on-accent);
   border-color: var(--brand-accent);
   font-weight: 600;
 }
-.entry-actions button.danger {
+.glossary-modal-foot button.primary:hover {
+  background: var(--brand-accent-strong);
+  border-color: var(--brand-accent-strong);
+}
+.glossary-modal-foot button.danger { color: var(--brand-warn); }
+.glossary-modal-foot button.danger:hover {
+  background: rgba(230, 57, 70, 0.12);
   color: var(--brand-warn);
 }

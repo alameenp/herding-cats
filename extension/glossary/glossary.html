@@ -7,32 +7,161 @@
     <link rel="stylesheet" href="glossary.css" />
   </head>
   <body>
-    <header class="page-header">
-      <img
-        src="../icons/icon-128.png"
-        alt=""
-        width="28"
-        height="28"
-        class="brand-logo"
-      />
-      <h1>Glossary</h1>
-      <span class="muted small" id="countTag"></span>
-      <div class="header-spacer"></div>
-      <input
-        id="search"
-        type="search"
-        placeholder="Search term or definition..."
-        autocomplete="off"
-      />
+    <header class="glossary-header">
+      <div class="glossary-header-inner">
+        <img
+          src="../icons/icon-128.png"
+          alt=""
+          width="32"
+          height="32"
+          class="brand-logo"
+        />
+        <div class="glossary-header-text">
+          <h1>Your Glossary</h1>
+          <p class="muted small" id="countTag" aria-live="polite"></p>
+        </div>
+      </div>
+
+      <div class="glossary-search">
+        <!-- Visually hidden label for screen readers; the placeholder
+             covers sighted users. -->
+        <label class="sr-only" for="search">Search glossary entries</label>
+        <input
+          id="search"
+          type="search"
+          placeholder="Search terms, definitions, and examples..."
+          autocomplete="off"
+          aria-describedby="search-hint"
+        />
+        <button
+          type="button"
+          id="searchClear"
+          class="search-clear"
+          aria-label="Clear search"
+          hidden
+        >
+          ×
+        </button>
+        <p id="search-hint" class="sr-only">
+          Type to filter entries by term, definition, or example.
+        </p>
+      </div>
     </header>
 
-    <main>
-      <p class="muted" id="emptyState" hidden>
-        No glossary entries yet. Right-click a word on any page → "Add to
-        glossary" to start.
-      </p>
-      <ul id="entries" class="entries"></ul>
+    <main id="main">
+      <!-- JS populates: alphabetical sections OR a single "Results" row.
+           Both states share .glossary-section / .glossary-row markup so
+           CSS doesn't branch on view mode. -->
+      <div id="grid" class="glossary-grid" aria-live="polite"></div>
+
+      <!-- Empty states (no entries / no matches) — show one at a time. -->
+      <section id="empty-state" class="glossary-empty" hidden>
+        <div class="glossary-empty-icon" aria-hidden="true">📖</div>
+        <h2>No glossary entries yet</h2>
+        <p class="muted">
+          Highlight a term on any page and right-click → "Add to glossary".
+        </p>
+      </section>
+      <section id="no-results" class="glossary-empty" hidden>
+        <h2>No terms match <q id="no-results-query"></q></h2>
+        <p class="muted">Try a different search.</p>
+      </section>
     </main>
+
+    <!-- Detail/edit modal. JS toggles `hidden` + populates contents. The
+         backdrop and dialog are siblings (not nested) so the click-
+         outside-to-close handler doesn't fight event bubbling. -->
+    <div
+      id="modal-backdrop"
+      class="glossary-modal-backdrop"
+      hidden
+      aria-hidden="true"
+    ></div>
+    <div
+      id="modal"
+      class="glossary-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-term"
+      hidden
+    >
+      <div class="glossary-modal-head">
+        <h2 id="modal-term" class="glossary-modal-term"></h2>
+        <span
+          class="glossary-modal-badge"
+          id="modal-source-badge"
+          data-source="manual"
+        ></span>
+        <button
+          type="button"
+          id="modal-close"
+          class="glossary-modal-icon"
+          aria-label="Close"
+        >
+          ×
+        </button>
+      </div>
+
+      <div id="modal-view" class="glossary-modal-body">
+        <p id="modal-def" class="glossary-modal-def"></p>
+        <p
+          id="modal-example"
+          class="glossary-modal-example"
+          hidden
+        ></p>
+        <ul
+          id="modal-synonyms"
+          class="glossary-modal-synonyms"
+          hidden
+        ></ul>
+        <p id="modal-source" class="glossary-modal-source muted small"></p>
+        <p
+          id="modal-captured"
+          class="glossary-modal-captured muted small"
+        ></p>
+      </div>
+
+      <div id="modal-edit" class="glossary-modal-body" hidden>
+        <label class="glossary-modal-label" for="edit-term">Term</label>
+        <input
+          id="edit-term"
+          type="text"
+          maxlength="100"
+          class="glossary-modal-input"
+        />
+        <label class="glossary-modal-label" for="edit-def">Definition</label>
+        <textarea
+          id="edit-def"
+          class="glossary-modal-textarea"
+          maxlength="1500"
+          rows="6"
+        ></textarea>
+        <label class="glossary-modal-label" for="edit-example">
+          Example <span class="muted small">(optional)</span>
+        </label>
+        <input
+          id="edit-example"
+          type="text"
+          maxlength="400"
+          class="glossary-modal-input"
+        />
+      </div>
+
+      <div class="glossary-modal-foot">
+        <div id="modal-actions-view">
+          <button type="button" id="modal-edit-btn">Edit</button>
+          <button type="button" id="modal-delete-btn" class="danger">
+            Delete
+          </button>
+        </div>
+        <div id="modal-actions-edit" hidden>
+          <button type="button" id="modal-save-btn" class="primary">
+            Save
+          </button>
+          <button type="button" id="modal-cancel-btn">Cancel</button>
+        </div>
+      </div>
+    </div>
 
     <script type="module" src="glossary.js"></script>
   </body>

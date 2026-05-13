@@ -87,35 +87,24 @@
             Nudges appear as a banner on the page you're viewing.
           </p>
 
-          <label for="autoSummaryTime">Auto-summary time</label>
-          <p class="muted small">
-            If you don't summarize manually, we'll auto-run at this time.
-          </p>
-          <input id="autoSummaryTime" type="time" />
-
           <div class="row">
             <button id="testVoice">Test voice</button>
             <span class="status" id="testVoiceStatus"></span>
           </div>
         </section>
 
+        <section class="settings-block">
+          <h2>Glossary</h2>
+          <p class="muted small">
+            Your saved terms, definitions, and examples.
+          </p>
+          <button class="primary" id="openGlossary">Open glossary →</button>
+        </section>
+
         <div class="row save-row">
           <button class="primary" id="saveSettings">Save settings</button>
           <span class="status" id="saveStatus"></span>
         </div>
-
-        <details class="demo-block">
-          <summary class="muted small">Demo tools</summary>
-          <div class="row">
-            <button id="loadDemoGlossary">Load demo glossary</button>
-            <span class="status" id="loadDemoGlossaryStatus"></span>
-          </div>
-          <p class="muted small">
-            Imports 5 signal-processing terms (FIR, IIR, FFT, DSP, LTI)
-            for the pitch demo. Overwrites existing entries with the
-            same term.
-          </p>
-        </details>
 
         <details class="dev-settings">
           <summary class="muted small">Developer settings</summary>
@@ -279,6 +268,15 @@
             <span class="status" id="summarizeStatus"></span>
           </div>
           <p class="muted small" id="summarizeQuota"></p>
+
+          <div class="summary-schedule muted small">
+            <label for="autoSummaryTime">Auto-summary time</label>
+            <p>
+              If you don't summarize manually, we'll auto-run at this
+              time each day.
+            </p>
+            <input id="autoSummaryTime" type="time" />
+          </div>
         </section>
 
         <section class="stats-block">
