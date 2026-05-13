@@ -184,7 +184,46 @@ button.primary:disabled {
   margin-top: 12px;
   flex-wrap: wrap;
 }
-.save-row { margin-top: 16px; }
+/* ---------------------------------------------------------------- */
+/* Autosave status — top of the left sidebar, persistent. Three     */
+/* explicit states (saving / saved / error) plus an implicit idle.  */
+/* ---------------------------------------------------------------- */
+
+.autosave-status {
+  font-size: 0.75rem;
+  color: var(--brand-text-muted);
+  padding: 8px 12px;
+  margin: 0 -8px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  transition: color 200ms ease, opacity 150ms ease;
+  /* role=status announces; ::before is the visual indicator dot. */
+}
+.autosave-status::before {
+  content: "•";
+  display: inline-block;
+  margin-right: 6px;
+  color: currentColor;
+  opacity: 0.55;
+}
+.autosave-status.saving {
+  color: var(--brand-text-muted);
+  opacity: 0.85;
+}
+.autosave-status.saved {
+  color: var(--brand-accent);
+}
+.autosave-status.error {
+  color: var(--brand-warn);
+}
+
+/* Inline field validation error. Slots in directly under the input
+ * it relates to; small and red so the user notices without it
+ * shouting at them. */
+.field-error {
+  color: var(--brand-warn);
+  font-size: 0.75rem;
+  margin: 4px 0 8px;
+}
 
 .tone-group {
   border: 1px solid var(--brand-border);
