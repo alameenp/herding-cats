@@ -239,7 +239,19 @@ hc-term {
 /* ------------------------------------------------------------------ */
 
 .hc-glossary-tooltip {
-  position: fixed;
+  /* Defensive !important on visibility props. Host pages with
+   * aggressive `div { display: ... }` / `* { ... }` / `[id] { ... }`
+   * rules can otherwise hide the injected tooltip. Position is
+   * pinned with !important too because some SPAs apply absolute /
+   * static overrides via wildcard selectors. Layout properties
+   * (size, padding, color) intentionally stay normal-priority —
+   * we want page typography to harmonise when it can. */
+  position: fixed !important;
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  z-index: 2147483647 !important;
+  pointer-events: auto !important;
   max-width: 320px;
   background: var(--hc-glossary-bg);
   border: 1px solid var(--hc-glossary-border);
@@ -248,7 +260,6 @@ hc-term {
   padding: 10px 12px;
   font-size: 12px;
   line-height: 1.4;
-  z-index: 2147483647;
 }
 .hc-glossary-tooltip-term {
   font-weight: 700;
