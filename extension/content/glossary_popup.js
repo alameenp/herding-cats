@@ -194,6 +194,150 @@
   // -------------------------------------------------------------------------
 
   // Single instance — open the same popup again replaces the previous.
+  // Tiny element builder. Pages that enforce Trusted Types reject
+  // `el.innerHTML = template` writes (even from a content script's
+  // isolated world), so every constructed node uses this helper or
+  // direct createElement/textContent calls.
+  function _el(tag, opts = {}, ...children) {
+    const node = document.createElement(tag);
+    if (opts.className) node.className = opts.className;
+    if (opts.id) node.id = opts.id;
+    if (opts.type) node.type = opts.type;
+    if (opts.text != null) node.textContent = opts.text;
+    if (opts.attrs) {
+      for (const [k, v] of Object.entries(opts.attrs)) {
+        node.setAttribute(k, v);
+      }
+    }
+    if (opts.data) {
+      for (const [k, v] of Object.entries(opts.data)) {
+        node.dataset[k] = v;
+      }
+    }
+    if (opts.hidden) node.hidden = true;
+    for (const c of children) {
+      if (c == null) continue;
+      node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    }
+    return node;
+  }
+
+  // Build the editable-popup DOM tree programmatically. Mirrors the
+  // shape of the old innerHTML template exactly so the data-field
+  // queries in openPopup keep working.
+  function _buildPopupSkeleton(root, { sourceTitle, sourceUrl }) {
+    const header = _el("div", { className: "hc-glossary-header" },
+      _el("span", { className: "hc-glossary-title", text: "Glossary" }),
+      _el("div", { className: "hc-glossary-header-actions" },
+        _el("button", {
+          type: "button",
+          className: "hc-glossary-icon",
+          text: "⤢",
+          attrs: { title: "Expand" },
+          data: { act: "expand" },
+        }),
+        _el("button", {
+          type: "button",
+          className: "hc-glossary-icon",
+          text: "×",
+          attrs: { title: "Close" },
+          data: { act: "close" },
+        }),
+      ),
+    );
+
+    const termLabel = _el("label", { className: "hc-glossary-label", text: "Term" });
+    const termInput = _el("input", {
+      type: "text",
+      className: "hc-glossary-input",
+      attrs: { maxlength: "100" },
+      data: { field: "term" },
+    });
+    termLabel.appendChild(termInput);
+
+    const defLabel = _el("label", { className: "hc-glossary-label", text: "Definition" });
+    const defTextarea = _el("textarea", {
+      className: "hc-glossary-textarea",
+      attrs: {
+        placeholder:
+          "Type the definition, paste from the page, or click 'Generate with AI'",
+        rows: "5",
+        maxlength: "1500",
+      },
+      data: { field: "definition" },
+    });
+    defLabel.appendChild(defTextarea);
+
+    const exLabel = _el("label", { className: "hc-glossary-label" });
+    exLabel.appendChild(document.createTextNode("Example "));
+    exLabel.appendChild(
+      _el("span", { className: "hc-glossary-optional", text: "(optional)" }),
+    );
+    const exInput = _el("input", {
+      type: "text",
+      className: "hc-glossary-input",
+      attrs: { maxlength: "400" },
+      data: { field: "example" },
+    });
+    exLabel.appendChild(exInput);
+
+    const sourceLine = _el("div", {
+      className: "hc-glossary-source",
+      data: { field: "source" },
+      text: `From: ${sourceTitle || ""} (${hostnameOf(sourceUrl)})`,
+    });
+    const statusLine = _el("div", {
+      className: "hc-glossary-status",
+      data: { field: "status" },
+    });
+
+    const body = _el(
+      "div",
+      { className: "hc-glossary-body" },
+      termLabel,
+      defLabel,
+      exLabel,
+      sourceLine,
+      statusLine,
+    );
+
+    const aiBtn = _el("button", {
+      type: "button",
+      className: "hc-glossary-btn hc-glossary-btn-ai",
+      data: { act: "ai" },
+    });
+    aiBtn.appendChild(
+      _el("span", { className: "hc-glossary-spinner", hidden: true }),
+    );
+    aiBtn.appendChild(
+      _el("span", { className: "hc-glossary-ai-label", text: "Generate with AI" }),
+    );
+
+    const footer = _el(
+      "div",
+      { className: "hc-glossary-footer" },
+      aiBtn,
+      _el("span", { className: "hc-glossary-quota", data: { field: "quota" } }),
+      _el("div", { className: "hc-glossary-footer-spacer" }),
+      _el("button", {
+        type: "button",
+        className: "hc-glossary-btn hc-glossary-btn-text",
+        text: "Cancel",
+        data: { act: "cancel" },
+      }),
+      _el("button", {
+        type: "button",
+        className: "hc-glossary-btn hc-glossary-btn-primary",
+        text: "Save",
+        data: { act: "save" },
+      }),
+    );
+
+    root.appendChild(header);
+    root.appendChild(body);
+    root.appendChild(footer);
+  }
+
   let popupState = null;
 
   function closePopup() {
@@ -259,40 +403,11 @@
     root.className = "hc-glossary-popup";
     root.setAttribute("role", "dialog");
     root.setAttribute("aria-label", "Glossary entry");
-    root.innerHTML = `
-      <div class="hc-glossary-header">
-        <span class="hc-glossary-title">Glossary</span>
-        <div class="hc-glossary-header-actions">
-          <button type="button" class="hc-glossary-icon" data-act="expand" title="Expand">⤢</button>
-          <button type="button" class="hc-glossary-icon" data-act="close" title="Close">×</button>
-        </div>
-      </div>
-      <div class="hc-glossary-body">
-        <label class="hc-glossary-label">Term
-          <input type="text" class="hc-glossary-input" data-field="term" maxlength="100" />
-        </label>
-        <label class="hc-glossary-label">Definition
-          <textarea class="hc-glossary-textarea" data-field="definition"
-            placeholder="Type the definition, paste from the page, or click 'Generate with AI'"
-            rows="5" maxlength="1500"></textarea>
-        </label>
-        <label class="hc-glossary-label">Example <span class="hc-glossary-optional">(optional)</span>
-          <input type="text" class="hc-glossary-input" data-field="example" maxlength="400" />
-        </label>
-        <div class="hc-glossary-source" data-field="source">From: ${escapeHtml(sourceTitle || "")} (${escapeHtml(hostnameOf(sourceUrl))})</div>
-        <div class="hc-glossary-status" data-field="status"></div>
-      </div>
-      <div class="hc-glossary-footer">
-        <button type="button" class="hc-glossary-btn hc-glossary-btn-ai" data-act="ai">
-          <span class="hc-glossary-spinner" hidden></span>
-          <span class="hc-glossary-ai-label">Generate with AI</span>
-        </button>
-        <span class="hc-glossary-quota" data-field="quota"></span>
-        <div class="hc-glossary-footer-spacer"></div>
-        <button type="button" class="hc-glossary-btn hc-glossary-btn-text" data-act="cancel">Cancel</button>
-        <button type="button" class="hc-glossary-btn hc-glossary-btn-primary" data-act="save">Save</button>
-      </div>
-    `;
+    // Built programmatically rather than via `innerHTML = template`
+    // because Trusted-Types-enforcing pages (claude.ai, github.com)
+    // reject the innerHTML assignment even from the isolated world.
+    // createElement + textContent + appendChild is universally safe.
+    _buildPopupSkeleton(root, { sourceTitle, sourceUrl });
     root.style.pointerEvents = "auto";
     host.appendChild(root);
 
@@ -680,16 +795,46 @@
     const tip = document.createElement("div");
     tip.id = TOOLTIP_ID;
     tip.className = "hc-glossary-tooltip";
-    const def = entry.definition || "";
-    const link = entry.source_url ? `<a class="hc-glossary-tooltip-link" href="${escapeAttr(entry.source_url)}" target="_blank" rel="noreferrer">${escapeHtml(entry.source_title || hostnameOf(entry.source_url) || "source")}</a>` : "";
-    tip.innerHTML = `
-      <div class="hc-glossary-tooltip-term">${escapeHtml(entry.term)}</div>
-      <div class="hc-glossary-tooltip-def">${escapeHtml(def)}</div>
-      ${link ? `<div class="hc-glossary-tooltip-source">From ${link}</div>` : ""}
-      <div class="hc-glossary-tooltip-actions">
-        <button type="button" class="hc-glossary-btn hc-glossary-btn-text" data-act="open">Open card</button>
-      </div>
-    `;
+    // Programmatic DOM construction — pages that enforce Trusted Types
+    // (claude.ai, github.com, etc.) reject `innerHTML = template`
+    // writes even from a content script's isolated world. createElement
+    // + textContent is universally safe and produces the exact same
+    // rendered output.
+    const termEl_ = document.createElement("div");
+    termEl_.className = "hc-glossary-tooltip-term";
+    termEl_.textContent = entry.term;
+    tip.appendChild(termEl_);
+
+    const defEl = document.createElement("div");
+    defEl.className = "hc-glossary-tooltip-def";
+    defEl.textContent = entry.definition || "";
+    tip.appendChild(defEl);
+
+    if (entry.source_url) {
+      const srcEl = document.createElement("div");
+      srcEl.className = "hc-glossary-tooltip-source";
+      srcEl.appendChild(document.createTextNode("From "));
+      const anchor = document.createElement("a");
+      anchor.className = "hc-glossary-tooltip-link";
+      anchor.href = entry.source_url;
+      anchor.target = "_blank";
+      anchor.rel = "noreferrer";
+      anchor.textContent =
+        entry.source_title || hostnameOf(entry.source_url) || "source";
+      srcEl.appendChild(anchor);
+      tip.appendChild(srcEl);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "hc-glossary-tooltip-actions";
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "hc-glossary-btn hc-glossary-btn-text";
+    openBtn.dataset.act = "open";
+    openBtn.textContent = "Open card";
+    actions.appendChild(openBtn);
+    tip.appendChild(actions);
+
     tip.style.pointerEvents = "auto";
     host.appendChild(tip);
 
