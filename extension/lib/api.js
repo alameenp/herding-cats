@@ -162,6 +162,35 @@ export class HerdingCatsAPI {
     return await resp.json();
   }
 
+  // Single-term glossary lookup. Body shape mirrors the backend
+  // GenerateDefinitionRequest exactly so this is a thin pass-through;
+  // the popup builds the request from the user's selection + page
+  // metadata + active goals.
+  async generateDefinition({ term, context, url, page_title, goals }) {
+    const body = {
+      term: String(term || "").trim(),
+      context: String(context || "").slice(0, 1000),
+      url: String(url || "").slice(0, 2000),
+      page_title: String(page_title || "").slice(0, 300),
+      goals: Array.isArray(goals) ? goals.slice(0, 20) : [],
+    };
+    const resp = await this._request("/glossary/generate", {
+      method: "POST",
+      headers: this._headers(),
+      body: JSON.stringify(body),
+    });
+    if (resp.status === 429) {
+      throw new QuotaExceededError(await _detail(resp));
+    }
+    if (resp.status === 503) {
+      throw new ServiceDegradedError(await _detail(resp));
+    }
+    if (!resp.ok) {
+      throw new Error(`glossary/generate ${resp.status}: ${await _detail(resp)}`);
+    }
+    return await resp.json();
+  }
+
   async health() {
     // Returns the parsed body on 200 *or* 503 — both carry the same shape,
     // and the caller wants to render "down with provider X" not just a

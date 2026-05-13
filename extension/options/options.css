@@ -218,6 +218,19 @@ button.primary:disabled {
 .muted { color: var(--brand-text-muted); }
 .small { font-size: 12px; }
 
+/* "Demo tools" disclosure in the Settings sidebar — kept low-contrast
+ * on purpose so it doesn't compete with real settings. */
+.demo-block {
+  margin-top: 16px;
+  border-top: 1px dashed var(--brand-border);
+  padding-top: 12px;
+}
+.demo-block > summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 0;
+}
+
 /* ---------------------------------------------------------------- */
 /* Goals — main column                                               */
 /* ---------------------------------------------------------------- */
