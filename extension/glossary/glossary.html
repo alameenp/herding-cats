@@ -121,7 +121,9 @@
         ></p>
       </div>
 
-      <div id="modal-edit" class="glossary-modal-body" hidden>
+      <!-- Visibility is gated by the `.is-editing` class on #modal —
+           CSS hides this panel unless that class is set. -->
+      <div id="modal-edit" class="glossary-modal-body">
         <label class="glossary-modal-label" for="edit-term">Term</label>
         <input
           id="edit-term"
@@ -154,7 +156,7 @@
             Delete
           </button>
         </div>
-        <div id="modal-actions-edit" hidden>
+        <div id="modal-actions-edit">
           <button type="button" id="modal-save-btn" class="primary">
             Save
           </button>

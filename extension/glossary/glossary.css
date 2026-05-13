@@ -293,6 +293,32 @@ main {
   z-index: 9001;
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
 }
+
+/* `display: flex` on .glossary-modal and .glossary-modal-body defeats
+ * the user-agent `[hidden] { display: none }` because author styles
+ * beat UA styles at equal specificity. Without this rule the modal
+ * renders on every page load even though the HTML has `hidden` on
+ * the root, and both view + edit panels render simultaneously
+ * because each has display:flex via .glossary-modal-body. !important
+ * is the smallest hammer that survives future class additions. */
+.glossary-modal-backdrop[hidden],
+.glossary-modal[hidden],
+.glossary-modal-body[hidden] {
+  display: none !important;
+}
+
+/* View / edit mode toggle. A single `.is-editing` class on the modal
+ * root flips both the body panel and the footer button group together
+ * so the two states can never disagree. Default (no class) shows
+ * view; .is-editing shows edit. */
+.glossary-modal:not(.is-editing) #modal-edit,
+.glossary-modal:not(.is-editing) #modal-actions-edit {
+  display: none;
+}
+.glossary-modal.is-editing #modal-view,
+.glossary-modal.is-editing #modal-actions-view {
+  display: none;
+}
 .glossary-modal-head {
   display: flex;
   align-items: center;
