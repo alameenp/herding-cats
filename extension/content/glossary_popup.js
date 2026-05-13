@@ -40,6 +40,22 @@
   const HOVER_OPEN_MS = 300;
   const HOVER_CLOSE_MS = 200;
 
+  // Diagnostic logging for the Claude.ai tooltip regression. Flip to
+  // `false` once the SPA-specific cases are confirmed working in the
+  // wild — kept on by default for now so we can see exactly which
+  // step bails out on a strict-CSP SPA. TODO remove before the next
+  // public release.
+  const HC_DEBUG = true;
+  function _dbg(...args) {
+    if (HC_DEBUG && typeof console !== "undefined") {
+      try {
+        console.log("[hc-glossary]", ...args);
+      } catch {
+        /* swallow — some sandboxes proxy console oddly */
+      }
+    }
+  }
+
   if (typeof window === "undefined" || !window.document) return;
   // Guard against double-injection — Chrome will sometimes inject the
   // content script twice during quick reloads.
@@ -778,8 +794,9 @@
   let hoverCloseTimer = null;
   let activeTooltip = null;
 
-  function _hideTooltip() {
+  function _hideTooltip(reason) {
     if (activeTooltip) {
+      _dbg("hideTooltip", "reason=" + (reason || "unspecified"));
       activeTooltip.remove();
       activeTooltip = null;
     }
@@ -787,11 +804,21 @@
 
   async function _showTooltipFor(termEl) {
     const term = termEl.dataset.term;
+    _dbg("showTooltipFor", "term=" + term);
     if (!term) return;
     const entry = await getEntry(term);
+    _dbg(
+      "showTooltipFor:lookup",
+      "found=" + Boolean(entry),
+      entry ? "def=" + String(entry.definition || "").slice(0, 40) : "",
+    );
     if (!entry) return;
-    const host = ensureHost();
-    _hideTooltip();
+    // ensureHost still runs so the popup overlay path (which DOES
+    // need a host) has a node to live in. The tooltip itself attaches
+    // to documentElement to escape any transformed ancestors — see
+    // the appendChild below.
+    ensureHost();
+    _hideTooltip("re-open");
     const tip = document.createElement("div");
     tip.id = TOOLTIP_ID;
     tip.className = "hc-glossary-tooltip";
@@ -836,7 +863,16 @@
     tip.appendChild(actions);
 
     tip.style.pointerEvents = "auto";
-    host.appendChild(tip);
+    // Attach to documentElement, not the host overlay div. A
+    // `position: fixed` element becomes positioned relative to the
+    // nearest *transformed* ancestor (containing-block rules), not
+    // the viewport. The host div sits at `document.documentElement`
+    // already, BUT some SPAs (Claude.ai is one) include CSS
+    // transforms on intermediate wrappers that affect the host's
+    // own positioning, and any tooltip that lives inside the host
+    // inherits the same containing-block. Going straight to
+    // documentElement bypasses every such ancestor.
+    document.documentElement.appendChild(tip);
 
     const rect = termEl.getBoundingClientRect();
     const margin = 6;
@@ -851,6 +887,7 @@
     }
     tip.style.top = `${top}px`;
     tip.style.left = `${left}px`;
+    _dbg("showTooltipFor:positioned", tip.getBoundingClientRect());
 
     // Keep open while the pointer is over the tooltip itself.
     tip.addEventListener("mouseenter", () => {
@@ -875,9 +912,33 @@
     activeTooltip = tip;
   }
 
+  // Walk up at most 3 levels to find an enclosing <hc-term>. Some
+  // SPAs (Claude.ai, parts of GitHub) wrap text in extra spans for
+  // syntax highlighting or selection handling, so the raw e.target
+  // can be a nested span inside our highlight wrapper rather than
+  // the wrapper itself. Returns null if no match in the ancestor
+  // chain.
+  function _findHighlightAncestor(node) {
+    let cur = node;
+    let depth = 0;
+    while (cur && depth < 4) {
+      if (cur.tagName === HIGHLIGHT_TAG) return cur;
+      cur = cur.parentElement;
+      depth += 1;
+    }
+    return null;
+  }
+
   function _onPageMouseover(e) {
-    const t = e.target;
-    if (!t || t.tagName !== HIGHLIGHT_TAG) return;
+    const raw = e.target;
+    const t = _findHighlightAncestor(raw);
+    _dbg(
+      "mouseover",
+      "rawTag=" + (raw && raw.tagName),
+      "matched=" + Boolean(t),
+      t ? "term=" + t.dataset.term : "",
+    );
+    if (!t) return;
     if (hoverCloseTimer) {
       clearTimeout(hoverCloseTimer);
       hoverCloseTimer = null;
@@ -887,8 +948,8 @@
   }
 
   function _onPageMouseout(e) {
-    const t = e.target;
-    if (!t || t.tagName !== HIGHLIGHT_TAG) return;
+    const t = _findHighlightAncestor(e.target);
+    if (!t) return;
     if (hoverOpenTimer) {
       clearTimeout(hoverOpenTimer);
       hoverOpenTimer = null;
