@@ -27,8 +27,6 @@
     {
       "matches": ["<all_urls>"],
       "exclude_matches": [
-        "chrome://*/*",
-        "chrome-extension://*/*",
         "https://chrome.google.com/*",
         "https://chromewebstore.google.com/*"
       ],
