@@ -58,7 +58,7 @@ export const THROTTLE_WINDOW_MS = 30_000;
 // timer resets so only the final state is classified.
 // Previously 3_000; tightened to 1_500 for demo responsiveness — still
 // inside the safe band for SPA debouncing.
-export const TAB_UPDATE_DEBOUNCE_MS = 1_500;
+export const TAB_UPDATE_DEBOUNCE_MS = 1_000;
 
 // Threshold (seconds) before chrome.idle reports the user as idle.
 // Used both as the queryState window and the setDetectionInterval.
