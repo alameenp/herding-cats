@@ -340,3 +340,62 @@ export function buildMatcher(entries) {
     variantCount: lookup.size,
   };
 }
+
+// ---------------------------------------------------------------------- //
+// Hover-tooltip descriptor                                               //
+//                                                                        //
+// Pure transform from a stored entry to a structured description of    //
+// what the inline-hover tooltip should render. The content script       //
+// (extension/content/glossary_popup.js) consumes this descriptor to     //
+// build the actual DOM. Splitting the decision logic from the DOM       //
+// build lets us unit-test the conditional rendering rules (AI badge    //
+// visibility, source pill presence, link label fallback) without a      //
+// jsdom dependency.                                                     //
+//                                                                        //
+// Mirror in glossary_popup.js — content scripts can't statically import //
+// ES modules. Tests cover this lib copy; keep both in sync.             //
+// ---------------------------------------------------------------------- //
+
+// Returns an object the tooltip builder reads from. `entry` is the
+// shape persisted by GlossaryStore.saveEntry; missing/empty fields
+// fall through to safe defaults.
+//
+// Shape:
+//   {
+//     term: string,                       // visible heading (preserves casing)
+//     badge: { visible: bool, label },    // the AI/Manual chip
+//     definition: string,                 // body copy
+//     source: { href, label } | null,     // null when no source_url
+//     openLabel: string,                  // text on the action button
+//   }
+export function tooltipDescriptor(entry) {
+  const e = entry && typeof entry === "object" ? entry : {};
+  const term = String(e.term || "").trim();
+  const definition = String(e.definition || "").trim();
+  const isAi = e.source === "ai";
+  const sourceUrl = String(e.source_url || "").trim();
+  const sourceTitle = String(e.source_title || "").trim();
+  return {
+    term,
+    badge: {
+      visible: isAi,
+      // Only the AI badge is shown — manual entries get no chip per
+      // the spec. Keeping the label here lets the renderer change
+      // copy without touching this module.
+      label: isAi ? "AI" : null,
+    },
+    definition,
+    source: sourceUrl
+      ? { href: sourceUrl, label: sourceTitle || _hostnameOf(sourceUrl) || "source" }
+      : null,
+    openLabel: "Open card →",
+  };
+}
+
+function _hostnameOf(url) {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}

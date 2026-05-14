@@ -696,6 +696,35 @@
     return false;
   }
 
+  // ── Tooltip descriptor ──────────────────────────────────────────────
+  // Inline mirror of `tooltipDescriptor` from lib/glossary.js. Same
+  // sync-by-hand contract as _buildMatcher below — tests cover the
+  // lib copy. Pure transform from a stored entry to a structured
+  // description of what the hover tooltip should render. Splitting
+  // shape decisions from DOM build keeps conditional rules
+  // (badge visibility, source pill, label fallback) unit-testable
+  // without a jsdom dependency.
+  function _tooltipDescriptor(entry) {
+    const e = entry && typeof entry === "object" ? entry : {};
+    const term = String(e.term || "").trim();
+    const definition = String(e.definition || "").trim();
+    const isAi = e.source === "ai";
+    const sourceUrl = String(e.source_url || "").trim();
+    const sourceTitle = String(e.source_title || "").trim();
+    return {
+      term,
+      badge: { visible: isAi, label: isAi ? "AI" : null },
+      definition,
+      source: sourceUrl
+        ? {
+            href: sourceUrl,
+            label: sourceTitle || hostnameOf(sourceUrl) || "source",
+          }
+        : null,
+      openLabel: "Open card →",
+    };
+  }
+
   // ── Matcher ─────────────────────────────────────────────────────────
   // Inline mirror of `buildMatcher` from lib/glossary.js. Content
   // scripts can't statically import ES modules in MV3, and this needs
@@ -873,51 +902,87 @@
     if (!entry) return;
     const host = ensureHost();
     _hideTooltip();
+    // Build from a pure descriptor. The shape decisions (badge
+    // visibility, source label fallback) live in tooltipDescriptor in
+    // lib/glossary.js so they're unit-testable; this function only
+    // renders the descriptor into DOM. Programmatic createElement +
+    // textContent stays — Trusted-Types pages still reject innerHTML.
+    const desc = _tooltipDescriptor(entry);
+
     const tip = document.createElement("div");
     tip.id = TOOLTIP_ID;
     tip.className = "hc-glossary-tooltip";
-    // Programmatic DOM construction — pages that enforce Trusted Types
-    // (claude.ai, github.com, etc.) reject `innerHTML = template`
-    // writes even from a content script's isolated world. createElement
-    // + textContent is universally safe and produces the exact same
-    // rendered output.
-    const termEl_ = document.createElement("div");
-    termEl_.className = "hc-glossary-tooltip-term";
-    termEl_.textContent = entry.term;
-    tip.appendChild(termEl_);
+    tip.setAttribute("role", "tooltip");
+    tip.setAttribute("aria-live", "polite");
 
-    const defEl = document.createElement("div");
+    // Row 1 — term + optional AI badge.
+    const termRow = document.createElement("div");
+    termRow.className = "hc-glossary-tooltip-term-row";
+    const termSpan = document.createElement("span");
+    termSpan.className = "hc-glossary-tooltip-term";
+    termSpan.textContent = desc.term;
+    termRow.appendChild(termSpan);
+    if (desc.badge.visible) {
+      const badge = document.createElement("span");
+      badge.className = "hc-glossary-tooltip-badge";
+      badge.textContent = desc.badge.label;
+      badge.setAttribute("aria-label", "AI-generated entry");
+      termRow.appendChild(badge);
+    }
+    tip.appendChild(termRow);
+
+    // Row 2 — definition.
+    const defEl = document.createElement("p");
     defEl.className = "hc-glossary-tooltip-def";
-    defEl.textContent = entry.definition || "";
+    defEl.textContent = desc.definition;
     tip.appendChild(defEl);
 
-    if (entry.source_url) {
-      const srcEl = document.createElement("div");
-      srcEl.className = "hc-glossary-tooltip-source";
-      srcEl.appendChild(document.createTextNode("From "));
-      const anchor = document.createElement("a");
-      anchor.className = "hc-glossary-tooltip-link";
-      anchor.href = entry.source_url;
-      anchor.target = "_blank";
-      anchor.rel = "noreferrer";
-      anchor.textContent =
-        entry.source_title || hostnameOf(entry.source_url) || "source";
-      srcEl.appendChild(anchor);
-      tip.appendChild(srcEl);
+    // Row 3 — source pill (only when we have a URL).
+    if (desc.source) {
+      const pill = document.createElement("a");
+      pill.className = "hc-glossary-tooltip-source-pill";
+      pill.href = desc.source.href;
+      pill.target = "_blank";
+      pill.rel = "noreferrer";
+      pill.setAttribute("aria-label", "Open source in new tab");
+      const label = document.createElement("span");
+      label.className = "hc-glossary-tooltip-source-label";
+      label.textContent = desc.source.label;
+      const arrow = document.createElement("span");
+      arrow.className = "hc-glossary-tooltip-source-arrow";
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = "↗";
+      pill.appendChild(label);
+      pill.appendChild(arrow);
+      tip.appendChild(pill);
     }
 
+    // Row 4 — action button.
     const actions = document.createElement("div");
     actions.className = "hc-glossary-tooltip-actions";
     const openBtn = document.createElement("button");
     openBtn.type = "button";
-    openBtn.className = "hc-glossary-btn hc-glossary-btn-text";
+    openBtn.className = "hc-glossary-tooltip-action-button";
     openBtn.dataset.act = "open";
-    openBtn.textContent = "Open card";
+    openBtn.textContent = desc.openLabel;
+    openBtn.setAttribute("aria-label", "Open editable card for this term");
     actions.appendChild(openBtn);
     tip.appendChild(actions);
 
+    // Entry animation: append in the pre-state class, then strip it on
+    // the next animation frame so the CSS transition runs once. Avoids
+    // visible flicker by giving the browser one paint with the
+    // pre-state before the transition target lands.
+    tip.classList.add("hc-glossary-tooltip--enter");
     tip.style.pointerEvents = "auto";
     host.appendChild(tip);
+    requestAnimationFrame(() => {
+      // Double-rAF ensures Chromium has committed the pre-state before
+      // we remove the class — single-rAF can race in some Chrome builds.
+      requestAnimationFrame(() => {
+        tip.classList.remove("hc-glossary-tooltip--enter");
+      });
+    });
 
     const rect = termEl.getBoundingClientRect();
     const margin = 6;
