@@ -20,8 +20,6 @@ import {
 import { Storage, newGoal } from "../lib/storage.js";
 import {
   MAX_SCHEDULES_FREE,
-  _deriveScheduleName,
-  _currentStateFromSchedules,
   addSchedule,
   deleteSchedule,
   getSchedules,
@@ -262,34 +260,33 @@ function _selectedTone() {
 }
 
 // ---------------------------------------------------------------------------
-// Strict-mode schedules — list, presets, edit modal.
+// Strict-mode schedules — sidebar list + Todoist-style modal.
+//
+// The sidebar shows the heading, a one-line explainer, the "+ Add
+// schedule" button, and a list of compact rows (one per schedule).
+// Clicking the row's label opens the modal in edit mode; the modal
+// is the ONLY place day/time editing happens. Cancel / Esc / backdrop
+// close paths all dismiss without persisting.
 // ---------------------------------------------------------------------------
 
 const SCHEDULE_PRESETS = {
-  workweek: {
-    name: "Work hours",
-    days: [1, 2, 3, 4, 5],
-    startMinutes: 9 * 60,
-    endMinutes: 17 * 60,
-  },
-  morning: {
-    name: "Morning focus",
-    days: [1, 2, 3, 4, 5],
-    startMinutes: 8 * 60,
-    endMinutes: 12 * 60,
-  },
-  afternoon: {
-    name: "Afternoon deep work",
-    days: [1, 2, 3, 4, 5],
-    startMinutes: 14 * 60,
-    endMinutes: 17 * 60,
-  },
+  weekdays: { days: [1, 2, 3, 4, 5], startMinutes: 9 * 60, endMinutes: 17 * 60 },
+  mornings: { days: [1, 2, 3, 4, 5], startMinutes: 8 * 60, endMinutes: 12 * 60 },
+  afternoons: { days: [1, 2, 3, 4, 5], startMinutes: 14 * 60, endMinutes: 17 * 60 },
 };
 
-// Module-level handle on the schedule currently being edited. `null`
-// when the editor is open in "add new" mode; an id when editing an
-// existing record. Reset to undefined when the editor closes.
-let _editingScheduleId = null;
+// Module-level handle on the editing target. `null` while the modal
+// is open in create mode; an id string while editing; `undefined`
+// when the modal is closed.
+let _editingScheduleId;
+// In-memory day selection while the modal is open. Read by the
+// validation + save paths; written by the day-pill click handlers
+// and the preset buttons. Sourced from the day-pill DOM classes on
+// each open so it can't drift across opens.
+let _modalSelectedDays = new Set();
+// Document-level Esc-key listener — attached only while the modal
+// is open so it doesn't intercept Esc keys elsewhere on the page.
+let _modalEscHandler = null;
 
 function _minutesToHHMM(minutes) {
   const h = Math.floor(minutes / 60);
@@ -306,26 +303,57 @@ function _hhmmToMinutes(hhmm) {
   return h * 60 + min;
 }
 
-async function renderSchedules(storage) {
-  const list = document.getElementById("strict-schedule-list");
+// Compact day-range label for the sidebar list row. The redesign
+// spec drops per-schedule custom names — every row is rendered from
+// days+times, full stop.
+function _formatScheduleLabel(schedule) {
+  const days = (schedule.days || []).slice().sort((a, b) => a - b);
+  return `${_formatDayRange(days)} ${_formatHour(schedule.startMinutes)} – ${_formatHour(schedule.endMinutes)}`;
+}
+
+const _DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function _formatDayRange(days) {
+  if (days.length === 0) return "(no days)";
+  // Special-case [0,6] = Sat-Sun: numerically not consecutive but
+  // visually wraps the week. Per the spec.
+  if (days.length === 2 && days[0] === 0 && days[1] === 6) return "Sat–Sun";
+  if (_isConsecutive(days) && days.length >= 3) {
+    return `${_DAY_NAMES[days[0]]}–${_DAY_NAMES[days[days.length - 1]]}`;
+  }
+  return days.map((d) => _DAY_NAMES[d]).join(", ");
+}
+
+function _isConsecutive(days) {
+  for (let i = 1; i < days.length; i++) {
+    if (days[i] !== days[i - 1] + 1) return false;
+  }
+  return true;
+}
+
+function _formatHour(minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return m === 0 ? `${h12} ${period}` : `${h12}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+// -------- Sidebar list --------------------------------------------------
+
+async function renderScheduleList(storage) {
+  const list = document.getElementById("scheduleList");
   if (!list) return;
   const settings = await storage.getSettings();
   const schedules = await getSchedules(storage);
-  list.innerHTML = "";
 
-  if (schedules.length === 0) {
-    const empty = document.createElement("li");
-    empty.className = "schedule-empty muted small";
-    empty.textContent = "No schedules yet — pick a preset or add your own.";
-    list.appendChild(empty);
-  } else {
-    for (const s of schedules) {
-      list.appendChild(_renderScheduleRow(storage, s));
-    }
+  list.innerHTML = "";
+  for (const s of schedules) {
+    list.appendChild(_renderScheduleListRow(storage, s));
   }
 
-  // Upgrade-hint visibility: free users see it once they've used their
-  // single allotted schedule. Paid users never see it.
+  // Free-tier cap: hide the upgrade hint until the cap is reached.
+  // Paid users never see it.
   const hint = document.getElementById("scheduleUpgradeHint");
   if (hint) {
     if (!settings.isPaid && schedules.length >= MAX_SCHEDULES_FREE) {
@@ -334,235 +362,279 @@ async function renderSchedules(storage) {
       hint.setAttribute("hidden", "");
     }
   }
-  // Disable the "+ Add schedule" button when a free user is at cap.
   const addBtn = document.getElementById("addScheduleBtn");
   if (addBtn) {
     addBtn.disabled = !settings.isPaid && schedules.length >= MAX_SCHEDULES_FREE;
   }
 }
 
-function _renderScheduleRow(storage, schedule) {
+function _renderScheduleListRow(storage, schedule) {
   const li = document.createElement("li");
-  li.className = "schedule-row";
+  li.className = "schedule-list-row";
+  if (!schedule.enabled) li.classList.add("is-disabled");
   li.dataset.id = schedule.id;
-  if (!schedule.enabled) li.classList.add("schedule-row--disabled");
 
-  const main = document.createElement("div");
-  main.className = "schedule-row-main";
-
-  const title = document.createElement("div");
-  title.className = "schedule-row-title";
-  title.textContent = schedule.name || _deriveScheduleName(schedule);
-
-  const subtitle = document.createElement("div");
-  subtitle.className = "schedule-row-subtitle muted small";
-  // If the user named the schedule, surface the derived "Mon-Fri 9-5"
-  // form underneath so they don't have to remember what they set.
-  subtitle.textContent = schedule.name ? _deriveScheduleName(schedule) : "";
-
-  main.appendChild(title);
-  if (subtitle.textContent) main.appendChild(subtitle);
+  const label = document.createElement("button");
+  label.type = "button";
+  label.className = "schedule-list-label";
+  label.textContent = _formatScheduleLabel(schedule);
+  label.title = "Edit schedule";
+  label.addEventListener("click", () => openScheduleModal(storage, schedule.id));
 
   const actions = document.createElement("div");
-  actions.className = "schedule-row-actions";
+  actions.className = "schedule-list-actions";
 
+  const toggleWrap = document.createElement("label");
+  toggleWrap.className = "schedule-toggle";
+  toggleWrap.title = schedule.enabled ? "Disable schedule" : "Enable schedule";
   const toggle = document.createElement("input");
   toggle.type = "checkbox";
   toggle.checked = Boolean(schedule.enabled);
-  toggle.title = schedule.enabled ? "Disable schedule" : "Enable schedule";
+  // Clicks on the toggle area shouldn't bubble up and trigger the row
+  // label's onClick. The label is the only click affordance for
+  // opening the editor; the toggle is a sibling control.
+  toggleWrap.addEventListener("click", (ev) => ev.stopPropagation());
   toggle.addEventListener("change", async () => {
     await toggleSchedule(schedule.id, toggle.checked, storage);
-    await renderSchedules(storage);
+    await renderScheduleList(storage);
   });
+  const slider = document.createElement("span");
+  slider.className = "schedule-toggle-slider";
+  toggleWrap.appendChild(toggle);
+  toggleWrap.appendChild(slider);
 
-  const editBtn = document.createElement("button");
-  editBtn.type = "button";
-  editBtn.className = "schedule-edit-btn";
-  editBtn.textContent = "Edit";
-  editBtn.addEventListener("click", () => _openScheduleEditor(storage, schedule));
-
-  const deleteBtn = document.createElement("button");
-  deleteBtn.type = "button";
-  deleteBtn.className = "schedule-delete-btn";
-  deleteBtn.textContent = "Delete";
-  deleteBtn.addEventListener("click", async () => {
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "schedule-row-delete";
+  del.setAttribute("aria-label", "Delete schedule");
+  del.textContent = "×";
+  del.addEventListener("click", async (ev) => {
+    ev.stopPropagation();
     await deleteSchedule(schedule.id, storage);
-    await renderSchedules(storage);
+    await renderScheduleList(storage);
   });
 
-  actions.appendChild(toggle);
-  actions.appendChild(editBtn);
-  actions.appendChild(deleteBtn);
-
-  li.appendChild(main);
+  actions.appendChild(toggleWrap);
+  actions.appendChild(del);
+  li.appendChild(label);
   li.appendChild(actions);
   return li;
 }
 
-function _openScheduleEditor(storage, schedule) {
-  _editingScheduleId = schedule ? schedule.id : null;
+// -------- Modal: open / close ------------------------------------------
 
-  const editor = document.getElementById("scheduleEditor");
-  const titleEl = document.getElementById("scheduleEditorTitle");
-  const nameEl = document.getElementById("scheduleName");
-  const startEl = document.getElementById("scheduleStart");
-  const endEl = document.getElementById("scheduleEnd");
-  const enabledEl = document.getElementById("scheduleEnabled");
-  const error = document.getElementById("scheduleEditorError");
-
-  titleEl.textContent = schedule ? "Edit schedule" : "New schedule";
-  nameEl.value = schedule ? schedule.name || "" : "";
-  startEl.value = schedule ? _minutesToHHMM(schedule.startMinutes) : "09:00";
-  endEl.value = schedule ? _minutesToHHMM(schedule.endMinutes) : "17:00";
-  enabledEl.checked = schedule ? Boolean(schedule.enabled) : true;
-  error.setAttribute("hidden", "");
-  error.textContent = "";
-
-  for (const cb of editor.querySelectorAll('input[data-day]')) {
-    const d = Number(cb.dataset.day);
-    cb.checked = schedule
-      ? (schedule.days || []).includes(d)
-      : [1, 2, 3, 4, 5].includes(d);
+async function openScheduleModal(storage, scheduleId) {
+  // Look up the existing schedule (if any) before flipping any DOM.
+  // Avoids a flash of stale fields if the lookup is slow.
+  let existing = null;
+  if (scheduleId) {
+    const all = await getSchedules(storage);
+    existing = all.find((s) => s.id === scheduleId) || null;
+    if (!existing) return; // schedule deleted under us — bail.
   }
-  _updateOvernightHint();
-  editor.removeAttribute("hidden");
-  nameEl.focus();
+  _editingScheduleId = existing ? existing.id : null;
+
+  const backdrop = document.getElementById("scheduleModalBackdrop");
+  const title = document.getElementById("scheduleModalTitle");
+  const startEl = document.getElementById("schedStart");
+  const endEl = document.getElementById("schedEnd");
+  const deleteBtn = document.getElementById("scheduleDeleteBtn");
+
+  title.textContent = existing ? "Edit schedule" : "Schedule strict mode";
+
+  // Default values: create mode prefills weekdays 9–5 (single-click
+  // common case); edit mode mirrors the saved record.
+  const initialDays = existing
+    ? new Set(existing.days || [])
+    : new Set([1, 2, 3, 4, 5]);
+  startEl.value = existing ? _minutesToHHMM(existing.startMinutes) : "09:00";
+  endEl.value = existing ? _minutesToHHMM(existing.endMinutes) : "17:00";
+
+  _modalSelectedDays = initialDays;
+  _setDayPills(initialDays);
+  _clearScheduleError();
+
+  // Delete button is the bottom-left affordance — only shown when an
+  // existing schedule is being edited.
+  if (existing) {
+    deleteBtn.removeAttribute("hidden");
+    deleteBtn.onclick = async () => {
+      if (!confirm("Delete this schedule?")) return;
+      await deleteSchedule(existing.id, storage);
+      _closeScheduleModal();
+      await renderScheduleList(storage);
+    };
+  } else {
+    deleteBtn.setAttribute("hidden", "");
+    deleteBtn.onclick = null;
+  }
+
+  // Esc-key handler — mounted only while the modal is open so it
+  // doesn't intercept Esc keys elsewhere on the page.
+  _modalEscHandler = (ev) => {
+    if (ev.key === "Escape") _closeScheduleModal();
+  };
+  document.addEventListener("keydown", _modalEscHandler);
+
+  backdrop.removeAttribute("hidden");
 }
 
-function _closeScheduleEditor() {
+function _closeScheduleModal() {
+  const backdrop = document.getElementById("scheduleModalBackdrop");
+  if (backdrop) backdrop.setAttribute("hidden", "");
   _editingScheduleId = undefined;
-  const editor = document.getElementById("scheduleEditor");
-  if (editor) editor.setAttribute("hidden", "");
+  _modalSelectedDays = new Set();
+  _clearScheduleError();
+  if (_modalEscHandler) {
+    document.removeEventListener("keydown", _modalEscHandler);
+    _modalEscHandler = null;
+  }
 }
 
-function _updateOvernightHint() {
-  const startEl = document.getElementById("scheduleStart");
-  const endEl = document.getElementById("scheduleEnd");
-  const hint = document.getElementById("scheduleOvernightHint");
-  if (!startEl || !endEl || !hint) return;
+function _setDayPills(daySet) {
+  for (const pill of document.querySelectorAll(".day-pill")) {
+    const d = Number(pill.dataset.day);
+    if (daySet.has(d)) pill.classList.add("is-selected");
+    else pill.classList.remove("is-selected");
+  }
+}
+
+function _showScheduleError(msg) {
+  const el = document.getElementById("scheduleError");
+  if (!el) return;
+  el.textContent = msg;
+  el.removeAttribute("hidden");
+}
+
+function _clearScheduleError() {
+  const el = document.getElementById("scheduleError");
+  if (!el) return;
+  el.textContent = "";
+  el.setAttribute("hidden", "");
+  for (const inp of document.querySelectorAll(".time-field input[type='time']")) {
+    inp.classList.remove("is-invalid");
+  }
+}
+
+// -------- Modal: save / validate ---------------------------------------
+
+async function _saveScheduleFromModal(storage) {
+  const startEl = document.getElementById("schedStart");
+  const endEl = document.getElementById("schedEnd");
+  const days = Array.from(_modalSelectedDays).sort((a, b) => a - b);
   const start = _hhmmToMinutes(startEl.value);
   const end = _hhmmToMinutes(endEl.value);
-  if (start != null && end != null && end <= start) {
-    hint.removeAttribute("hidden");
-  } else {
-    hint.setAttribute("hidden", "");
-  }
-}
 
-async function _saveScheduleEditor(storage) {
-  const error = document.getElementById("scheduleEditorError");
-  const name = document.getElementById("scheduleName").value.trim();
-  const startMinutes = _hhmmToMinutes(
-    document.getElementById("scheduleStart").value,
-  );
-  const endMinutes = _hhmmToMinutes(document.getElementById("scheduleEnd").value);
-  const enabled = document.getElementById("scheduleEnabled").checked;
-  const days = Array.from(
-    document.querySelectorAll('#scheduleEditor input[data-day]:checked'),
-  ).map((cb) => Number(cb.dataset.day));
+  _clearScheduleError();
 
-  if (startMinutes == null || endMinutes == null) {
-    error.textContent = "Pick a start and end time.";
-    error.removeAttribute("hidden");
-    return;
-  }
   if (days.length === 0) {
-    error.textContent = "Pick at least one day.";
-    error.removeAttribute("hidden");
+    _showScheduleError("Pick at least one day.");
     return;
   }
-  if (startMinutes === endMinutes) {
-    error.textContent = "Start and end can't be the same.";
-    error.removeAttribute("hidden");
+  if (start == null || end == null) {
+    _showScheduleError("Set a start and end time.");
+    if (start == null) startEl.classList.add("is-invalid");
+    if (end == null) endEl.classList.add("is-invalid");
     return;
   }
+  if (start === end) {
+    _showScheduleError("Start and end can't be the same.");
+    startEl.classList.add("is-invalid");
+    endEl.classList.add("is-invalid");
+    return;
+  }
+  // start > end is allowed — treated as overnight by the underlying
+  // schedule engine (e.g. Fri 22:00 → Sat 02:00).
 
   const settings = await storage.getSettings();
+
   if (_editingScheduleId === null) {
-    // Adding a new schedule — enforce the free-tier cap.
     const existing = await getSchedules(storage);
     if (!settings.isPaid && existing.length >= MAX_SCHEDULES_FREE) {
-      error.textContent = "Free tier allows 1 schedule. Upgrade for unlimited.";
-      error.removeAttribute("hidden");
+      _showScheduleError("Free tier allows 1 schedule. Upgrade for unlimited.");
       return;
     }
     await addSchedule(
       {
         id: crypto.randomUUID(),
-        name,
+        name: "",
         days,
-        startMinutes,
-        endMinutes,
-        enabled,
+        startMinutes: start,
+        endMinutes: end,
+        enabled: true,
       },
       storage,
     );
   } else {
     await updateSchedule(
       _editingScheduleId,
-      { name, days, startMinutes, endMinutes, enabled },
+      { days, startMinutes: start, endMinutes: end },
       storage,
     );
   }
 
-  _closeScheduleEditor();
-  await renderSchedules(storage);
+  _closeScheduleModal();
+  await renderScheduleList(storage);
 }
 
-async function _addPresetSchedule(storage, presetKey) {
-  const preset = SCHEDULE_PRESETS[presetKey];
-  if (!preset) return;
-  const settings = await storage.getSettings();
-  const existing = await getSchedules(storage);
-  if (!settings.isPaid && existing.length >= MAX_SCHEDULES_FREE) {
-    // Surface the limit in the hint rather than the modal — the user
-    // hasn't opened the modal yet, so flashing the hint is the
-    // friendlier signal.
-    await renderSchedules(storage);
-    return;
-  }
-  await addSchedule(
-    {
-      id: crypto.randomUUID(),
-      name: preset.name,
-      days: preset.days.slice(),
-      startMinutes: preset.startMinutes,
-      endMinutes: preset.endMinutes,
-      enabled: true,
-    },
-    storage,
-  );
-  await renderSchedules(storage);
-}
+// -------- Wire-up — invoked once from main() --------------------------
 
-function _wireScheduleHandlers(storage) {
+function _wireScheduleModal(storage) {
   const addBtn = document.getElementById("addScheduleBtn");
   if (addBtn) {
-    addBtn.addEventListener("click", () => _openScheduleEditor(storage, null));
+    addBtn.addEventListener("click", () => openScheduleModal(storage, null));
   }
 
-  for (const btn of document.querySelectorAll(".schedule-preset")) {
-    btn.addEventListener("click", () =>
-      _addPresetSchedule(storage, btn.dataset.preset),
-    );
+  // Day pills toggle on click via delegation — the pills live in the
+  // modal markup so they exist at page load.
+  const pillsContainer = document.getElementById("dayPills");
+  if (pillsContainer) {
+    pillsContainer.addEventListener("click", (ev) => {
+      const pill = ev.target.closest(".day-pill");
+      if (!pill) return;
+      const d = Number(pill.dataset.day);
+      if (_modalSelectedDays.has(d)) {
+        _modalSelectedDays.delete(d);
+        pill.classList.remove("is-selected");
+      } else {
+        _modalSelectedDays.add(d);
+        pill.classList.add("is-selected");
+      }
+    });
   }
 
-  const saveBtn = document.getElementById("scheduleSave");
-  if (saveBtn) {
-    saveBtn.addEventListener("click", () => _saveScheduleEditor(storage));
+  // Quick presets — fill day pills + time inputs, do NOT save.
+  for (const btn of document.querySelectorAll(".preset-btn")) {
+    btn.addEventListener("click", () => {
+      const preset = SCHEDULE_PRESETS[btn.dataset.preset];
+      if (!preset) return;
+      _modalSelectedDays = new Set(preset.days);
+      _setDayPills(_modalSelectedDays);
+      document.getElementById("schedStart").value = _minutesToHHMM(preset.startMinutes);
+      document.getElementById("schedEnd").value = _minutesToHHMM(preset.endMinutes);
+      _clearScheduleError();
+    });
   }
-  const cancelBtn = document.getElementById("scheduleCancel");
-  if (cancelBtn) {
-    cancelBtn.addEventListener("click", _closeScheduleEditor);
-  }
-  const startEl = document.getElementById("scheduleStart");
-  const endEl = document.getElementById("scheduleEnd");
-  if (startEl) startEl.addEventListener("input", _updateOvernightHint);
-  if (endEl) endEl.addEventListener("input", _updateOvernightHint);
 
-  // Re-render on cross-tab changes — if the user has the popup or
-  // another options-page tab open and toggles a schedule there, we
-  // pick it up here.
+  // Save / Cancel / X / backdrop / Esc are all close paths.
+  const saveBtn = document.getElementById("scheduleSaveBtn");
+  if (saveBtn) saveBtn.addEventListener("click", () => _saveScheduleFromModal(storage));
+  const cancelBtn = document.getElementById("scheduleCancelBtn");
+  if (cancelBtn) cancelBtn.addEventListener("click", _closeScheduleModal);
+  const closeBtn = document.getElementById("scheduleModalClose");
+  if (closeBtn) closeBtn.addEventListener("click", _closeScheduleModal);
+
+  const backdrop = document.getElementById("scheduleModalBackdrop");
+  if (backdrop) {
+    backdrop.addEventListener("click", (ev) => {
+      // Only close on direct backdrop click — not when a click bubbles
+      // up from inside the card.
+      if (ev.target === backdrop) _closeScheduleModal();
+    });
+  }
+
+  // Cross-tab re-render. Another options-page tab or the popup may
+  // mutate the list; pick those changes up here without a reload.
   if (
     typeof chrome !== "undefined" &&
     chrome.storage &&
@@ -571,7 +643,7 @@ function _wireScheduleHandlers(storage) {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local") return;
       if (changes.strict_schedules) {
-        renderSchedules(storage).catch(() => {});
+        renderScheduleList(storage).catch(() => {});
       }
     });
   }
@@ -1492,13 +1564,13 @@ async function main() {
     });
   }
 
-  _wireScheduleHandlers(storage);
+  _wireScheduleModal(storage);
 
   await Promise.all([
     renderGoals(storage),
     renderSettings(storage),
     renderStats(storage),
-    renderSchedules(storage),
+    renderScheduleList(storage),
   ]);
 }
 
