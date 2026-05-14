@@ -148,13 +148,16 @@ main {
   }
 }
 
-/* Responsive auto-fill grid. Cards reflow to fill the available
- * width — multiple rows when there are many, neatly distributed when
- * there are few. Replaces the previous horizontal-scroll flex row,
- * which left most of the page empty when a letter only had 1-3 cards. */
+/* Responsive auto-fit grid. Cards reflow to fill the available
+ * width — multiple rows when there are many, expanded to fill the
+ * row when there are few. `auto-fit` (vs the previous `auto-fill`)
+ * collapses empty column tracks, so a section with 2 cards stretches
+ * them across the row instead of leaving 3 empty 215px tracks on the
+ * right — the exact "cards clustered to the left" complaint that
+ * survived the previous grid migration. */
 .glossary-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 16px;
   padding: 8px 0 16px;
 }
