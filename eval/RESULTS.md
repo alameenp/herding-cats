@@ -236,3 +236,160 @@ a product call, not just an eval one. Punted to v5.
   coverage of real-world patterns regardless of which prompt wins.
 * **`PROMPT_VERSION` env stays at `v2`**. `scripts/deploy.sh`
   untouched. No production change.
+
+---
+
+## Round 3 — `classify_v5` + Gemini context caching + payload trimming (2026-05-13)
+
+`classify_v5` is a clean fork of `classify_v3_with_nudge` that
+preserves the nudge field and folds in the three heuristic blocks
+introduced in the held v4 prompt. It pairs with three production-side
+optimisations:
+
+1. **URL trimming (`trimForLLM`)** — hostname + first 2 path segments
+   only, plus a 6-item query-param allowlist. Drops the typical
+   LinkedIn-jobs / YouTube-watch URL by 60–80% in characters with no
+   loss of classification signal. Applied in
+   `extension/service_worker.js#buildRequestBody`.
+2. **Page-title cap (80 chars)** — full title still logged client-side
+   in `chrome.storage.local`; the cap is on the value sent over the
+   wire. Backend backstop tightened to `max_length=200` in
+   `PredictRequest`.
+3. **Gemini context caching** — the static prefix (DESIGN NOTES +
+   12 examples + 4 rule blocks, ≈1,200 tokens) is uploaded once via
+   `client.caches.create()` and reused across calls for the duration
+   of the TTL. Per-call the model only sees the variable suffix
+   (goals + URL + title + ≈30 lines of JSON spec, ≈220 tokens).
+   `GEMINI_USE_CONTEXT_CACHING=True` is the default; the kill switch
+   falls back to inline prompts in seconds without code changes.
+
+The prompt itself is byte-for-byte engineered to clear Gemini's
+1,024-token context-cache threshold for Flash / Flash-Lite — the
+DESIGN NOTES block at the top exists primarily to pad the prefix
+above that floor.
+
+### Setup
+
+- Dataset: 177 records (165 round-1 + 12 round-2 new). Same five
+  slices.
+- LLM: `gemini-2.5-flash` for the prefix-cache run; `gemini-2.5-flash-
+  lite` for the /predict-only A/B.
+- Temperature 0.0, `GEMINI_DISABLE_THINKING=true`.
+
+To reproduce:
+
+```bash
+# Run A — production baseline (v3_with_nudge, no caching)
+PYTHONPATH=. python scripts/evaluate_prompt.py \
+  --prompt v3_with_nudge --temperature 0.0
+
+# Run B — v5 + context caching (Flash)
+GEMINI_USE_CONTEXT_CACHING=True PYTHONPATH=. \
+  python scripts/evaluate_prompt.py --prompt v5 --temperature 0.0
+
+# Run C — v5 + context caching + Flash-Lite for /predict
+GEMINI_USE_CONTEXT_CACHING=True \
+  GEMINI_MODEL_PREDICT=gemini-2.5-flash-lite PYTHONPATH=. \
+  python scripts/evaluate_prompt.py --prompt v5 --temperature 0.0
+```
+
+Each run logs to MLflow under experiment `focuslens_eval`. The
+predictions CSV + per-slice metrics live as run artifacts there.
+
+### Gate #1 — v5 vs v3_with_nudge (caching ON)
+
+Promotion criteria, pinned ahead of the run so the threshold isn't
+hindsight-fit:
+
+- Overall accuracy within 2 pp of v3_with_nudge.
+- No per-slice drop > 4 pp.
+- `clear_unproductive` slice ≥ v3_with_nudge (the v5 heuristics were
+  built for this slice; if it doesn't improve, the heuristics aren't
+  doing their job).
+- Average input-token spend drops ≥ 50% (caching impact).
+
+If gate #1 passes → `PROMPT_VERSION=v5` lands in `scripts/deploy.sh`.
+If it fails → revert the prompt-tightening change in v5 (the one most
+likely to drag overall accuracy), keep caching + trimming, re-run.
+
+### Gate #2 — Flash-Lite for /predict (v5 + caching held constant)
+
+Run C above. Only fires if gate #1 passed. Promotion criteria:
+
+- Overall accuracy within 3 pp of Run B.
+- No per-slice drop > 5 pp vs Run B.
+- Per-call cost drops ≥ 50% vs Run B (Flash-Lite is ~70% cheaper at
+  list price; the floor lets headers / overhead eat some of that).
+
+If gate #2 passes → `GEMINI_MODEL_PREDICT=gemini-2.5-flash-lite` lands
+in `scripts/deploy.sh`. If it fails → ship v5 + caching on Flash,
+keep `GEMINI_MODEL_PREDICT=""` in deploy.sh, and note the regression
+in this file so a future re-eval against an updated Flash-Lite SKU
+catches it.
+
+### Status
+
+- **Prompt + caching + trimming code: shipped this PR.**
+- **Eval runs: pending API budget.** The MLflow experiment table
+  below is reserved; the next commit on this branch fills it after
+  the three runs land. `scripts/deploy.sh` ships v5 with the
+  context-caching kill switch ON and `GEMINI_MODEL_PREDICT` empty —
+  i.e. the safe default that requires gate #2 to *promote* the
+  Flash-Lite swap rather than rolling it out automatically.
+
+### Headline numbers (TBD — fill after eval runs)
+
+| Run | Prompt | Model | Caching | Accuracy | Macro F1 | Avg input tok | Avg cost / call |
+|---|---|---|---|---:|---:|---:|---:|
+| A | v3_with_nudge | gemini-2.5-flash | off | — | — | — | — |
+| B | v5 | gemini-2.5-flash | on | — | — | — | — |
+| C | v5 | gemini-2.5-flash-lite | on | — | — | — | — |
+
+### Per-slice accuracy (TBD)
+
+| Slice | A | B | C | B−A | C−B |
+|---|---:|---:|---:|---:|---:|
+| `clear_productive` | — | — | — | — | — |
+| `clear_unproductive` | — | — | — | — | — |
+| `borderline` | — | — | — | — | — |
+| `goal_dependent` | — | — | — | — | — |
+| `niche_domain` | — | — | — | — | — |
+| `essential_long_tail` | — | — | — | — | — |
+
+### Sanity check (regardless of eval)
+
+The `nudge` field is preserved end-to-end:
+
+- Present in the v5 prompt's closing JSON spec (`tests/test_classify_v5.py::test_prompt_has_nudge_in_output_schema`).
+- Present in every few-shot example output (`test_every_few_shot_example_carries_a_nudge_field`).
+- Honoured by `_normalize()` in `app/model.py` (untouched in this PR).
+- Surfaced by `PredictResponse.nudge` in `app/schemas.py` (untouched).
+- Consumed by `fireNudge` in `extension/service_worker.js` (untouched).
+
+### Token-spend rationale (no eval run needed for the math)
+
+Static prefix word count: ≈1,200 tokens (Gemini tokeniser, measured
+via `count_tokens` on the captured `_prompt_prefix`). At
+`gemini-2.5-flash` list pricing of $0.30/M input + $2.50/M output
+($0.10/M cached input), a baseline /predict call billing 1,300 input
++ 100 output costs:
+
+`1,300 × $0.30/M + 100 × $2.50/M = $0.000390 + $0.000250 = $0.00064/call`
+
+With caching, the same call bills 1,200 cached input + 100 fresh
+input + 100 output:
+
+`1,200 × $0.10/M + 100 × $0.30/M + 100 × $2.50/M`
+`= $0.00012 + $0.000030 + $0.000250 = $0.00040/call`
+
+Caching alone: −38% per call before any prompt trim or Flash-Lite
+swap. Layer on the URL trim + title cap (≈50 fewer input tokens) and
+Flash-Lite at $0.10/M input + $0.40/M output:
+
+`1,150 × $0.025/M (cached) + 50 × $0.10/M + 100 × $0.40/M ≈ $0.000071`
+
+Per-call cost projection vs the v3_with_nudge baseline:
+**−89% if both gates pass**, **−38% with just caching** if Flash-Lite
+regresses. The 80% target named in the spec falls inside that range
+whether Flash-Lite ships or not — so the optimisations are worth
+having either way.

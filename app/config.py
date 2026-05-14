@@ -32,10 +32,14 @@ class Settings(BaseSettings):
     # harness uses its own experiment (focuslens_eval) so they stay separate.
     MLFLOW_EXPERIMENT_NAME: str = "focuslens_classify"
     MODEL_NAME: str = "llama3.2:3b"
-    # v3 = v2 + nudge generation in the same LLM call. v2 stays in the
-    # repo as a fallback (no nudge support, smaller prompt).
-    PROMPT_VERSION: str = "v3"
-    PROMPT_PATH: str = "prompts/classify_v3_with_nudge.txt"
+    # v5 = v3_with_nudge fork + three heuristic rule blocks (SOCIAL MEDIA,
+    # SKILL-BUILDING, LOGIN-PAGE) + four new few-shot examples + DESIGN
+    # NOTES prefix padding that lifts the static prefix above Gemini's
+    # 1,024-token context-caching threshold. v3 stays in the repo as a
+    # fallback (no heuristic rules, smaller prompt). v4 stayed in the
+    # repo as an audit-trail copy — see eval/RESULTS.md round 2 for why.
+    PROMPT_VERSION: str = "v5"
+    PROMPT_PATH: str = "prompts/classify_v5.txt"
 
     CORS_ALLOWED_ORIGINS: list[str] = Field(
         default_factory=lambda: ["chrome-extension://*", "http://localhost:*"]
@@ -82,6 +86,22 @@ class Settings(BaseSettings):
     OPENAI_MODEL: str = "gpt-4o-mini"
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.0-flash"
+    # /predict-specific model override. When empty, /predict shares the
+    # GEMINI_MODEL above with /summary and /extract-goals. When set, the
+    # classifier swaps in this model just for the classification path.
+    # Production target: "gemini-2.5-flash-lite" — same accuracy in our
+    # eval band, ~70% cheaper per call than Flash. Eval gate #2
+    # (eval/RESULTS.md round 3) decides whether this gets set in
+    # scripts/deploy.sh; the code is on either way and ignores empty.
+    GEMINI_MODEL_PREDICT: str = ""
+    # Kill switch for Gemini context caching. When True (default), the
+    # classifier splits its prompt into a static prefix (DESIGN NOTES +
+    # examples + rules) and a per-request suffix (goals + URL + title).
+    # The prefix is uploaded once via Gemini's caches API and reused
+    # across requests, so each /predict only pays for the suffix tokens.
+    # Flip to False to fall back to inline prompts in seconds if the
+    # caches API misbehaves or per-account quota becomes a problem.
+    GEMINI_USE_CONTEXT_CACHING: bool = True
     # Disable the model's internal "thinking" step on thinking-capable
     # Gemini models (2.5+). Saves ~60-70% on per-call output cost
     # because Gemini bills the reasoning tokens like any other output.

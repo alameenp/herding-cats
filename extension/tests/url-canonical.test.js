@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-import { canonicalizeUrl } from "../lib/url-canonical.js";
+import { canonicalizeUrl, trimForLLM } from "../lib/url-canonical.js";
 
 describe("canonicalizeUrl", () => {
   it("strips YouTube tracking params but keeps the video id", () => {
@@ -86,6 +86,51 @@ describe("canonicalizeUrl", () => {
   it("is case-insensitive on tracking param names", () => {
     expect(canonicalizeUrl("https://example.com/?UTM_SOURCE=x")).toBe(
       "https://example.com/",
+    );
+  });
+});
+
+describe("trimForLLM", () => {
+  it("keeps hostname + first two path segments and drops the rest", () => {
+    expect(
+      trimForLLM(
+        "https://www.linkedin.com/jobs/view/ml-engineer-3829471028?refId=abc&trackingId=xyz",
+      ),
+    ).toBe("https://www.linkedin.com/jobs/view");
+  });
+
+  it("preserves the YouTube video id via the allowlist and drops `t`", () => {
+    expect(
+      trimForLLM("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42"),
+    ).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+  });
+
+  it("strips deep path segments and the fragment together", () => {
+    expect(
+      trimForLLM("https://example.com/blog/post/2026/very-long-slug#section-3"),
+    ).toBe("https://example.com/blog/post");
+  });
+
+  it("keeps the bare hostname when there is no path", () => {
+    expect(trimForLLM("https://example.com/")).toBe("https://example.com/");
+  });
+
+  it("drops all params that aren't on the allowlist", () => {
+    // `q` is allowlisted; `hl`, `sxsrf`, `bih` are not.
+    expect(
+      trimForLLM("https://www.google.com/search?q=python&hl=en&sxsrf=abc&bih=900"),
+    ).toBe("https://www.google.com/search?q=python");
+  });
+
+  it("returns input unchanged for malformed URLs", () => {
+    expect(trimForLLM("not a url")).toBe("not a url");
+    expect(trimForLLM("")).toBe("");
+  });
+
+  it("is case-insensitive on allowed param names", () => {
+    // `V` would normally fail the equality check; allowlist is lowered.
+    expect(trimForLLM("https://www.youtube.com/watch?V=ABC&t=10")).toBe(
+      "https://www.youtube.com/watch?V=ABC",
     );
   });
 });

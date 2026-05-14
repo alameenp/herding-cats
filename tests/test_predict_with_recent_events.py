@@ -29,8 +29,12 @@ def loaded_classifier(tmp_path, monkeypatch):
     captured = {"prompts": []}
 
     class FakeLLM:
-        def generate(self, prompt, *, temperature=0.2, max_tokens=None, json_mode=True):
-            captured["prompts"].append(prompt)
+        def generate(self, prompt, *, temperature=0.2, max_tokens=None, json_mode=True, prompt_prefix=None):
+            # Reconstruct the full rendered prompt so the test sees what
+            # the model would actually see; the classifier strips the
+            # static prefix from `prompt` when caching is in play.
+            full = (prompt_prefix or "") + prompt
+            captured["prompts"].append(full)
             return _llm_resp(
                 '{"classification":"PRODUCTIVE","matched_goal":null,"confidence":0.7,"reason":"r"}'
             )

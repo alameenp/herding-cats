@@ -44,6 +44,7 @@ class OpenAIProvider:
         temperature: float = 0.2,
         max_tokens: Optional[int] = None,
         json_mode: bool = True,
+        prompt_prefix: Optional[str] = None,  # noqa: ARG002 — accepted for protocol compat; OpenAI caching is implicit and needs no caller hint
     ) -> LLMResponse:
         kwargs: dict = {
             "model": self.model,

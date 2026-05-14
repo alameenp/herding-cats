@@ -81,7 +81,10 @@ describe("buildRequestBody", () => {
       ["read paper"],
       [],
     );
-    expect(body.url).toBe("https://x");
+    // URL parser normalises bare-host URLs to include a trailing slash.
+    // The classifier doesn't care about the slash; the test asserts the
+    // contract (no path beyond /) rather than the literal string.
+    expect(body.url).toBe("https://x/");
     expect(body.page_title).toBe("X site");
     expect(body.goals).toEqual(["read paper"]);
     expect(body.recent_events).toEqual([]);
@@ -90,6 +93,40 @@ describe("buildRequestBody", () => {
   it("falls back to url when title missing", () => {
     const body = buildRequestBody({ url: "https://x" }, ["g"], []);
     expect(body.page_title).toBe("https://x");
+  });
+
+  it("trims long URLs to hostname + 2 path segments before sending", () => {
+    const body = buildRequestBody(
+      {
+        url: "https://www.linkedin.com/jobs/view/ml-engineer-3829471028?refId=abc&trackingId=xyz",
+        title: "ML Engineer at Acme",
+      },
+      ["job search"],
+      [],
+    );
+    expect(body.url).toBe("https://www.linkedin.com/jobs/view");
+  });
+
+  it("caps page_title at PAGE_TITLE_MAX_CHARS (80)", () => {
+    const longTitle = "x".repeat(200);
+    const body = buildRequestBody(
+      { url: "https://example.com/", title: longTitle },
+      ["g"],
+      [],
+    );
+    expect(body.page_title).toHaveLength(80);
+  });
+
+  it("preserves the YouTube `v` param via the LLM allowlist", () => {
+    const body = buildRequestBody(
+      {
+        url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42&list=mix",
+        title: "Tutorial - YouTube",
+      },
+      ["learn SARIMA"],
+      [],
+    );
+    expect(body.url).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
   });
 
   it("trims recent_events to the last 5", () => {
