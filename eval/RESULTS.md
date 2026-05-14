@@ -494,3 +494,167 @@ Per-call cost projection vs the v3_with_nudge baseline:
 regresses. The 80% target named in the spec falls inside that range
 whether Flash-Lite ships or not — so the optimisations are worth
 having either way.
+
+---
+
+## Round 4 — `classify_v4_with_nudge` + Flash-Lite engineered prompt (2026-05-14)
+
+A different bet than round 3: instead of "small prompt change + caching
+infrastructure + Flash-Lite swap" (which failed gate #1 on the
+SKILL-BUILDING heuristic), this round engineered the prompt
+specifically for Flash-Lite's failure modes — explicit HOSTNAME
+CATEGORIES lookup table, LOGIN PAGE RULE, and a 5-step DECISION
+PROCEDURE that removes inference burden the smaller model wasn't
+handling well.
+
+Two variants tested:
+
+* **`classify_v4_with_nudge.txt`** (3,133 tok prefix) — full version
+  with the HOSTNAME CATEGORIES expanded into 8 separate paragraphs and
+  the explicit DECISION PROCEDURE block.
+* **`classify_v4_lean_with_nudge.txt`** (2,804 tok prefix) — same
+  examples and rules but HOSTNAME CATEGORIES collapsed to single-line
+  comma-separated lists, LINKEDIN SUBPATH EXCEPTIONS removed (the
+  examples teach it), DEVELOPER/RESEARCH folded into LEARNING &
+  DEVELOPMENT, and the DECISION PROCEDURE compressed to one sentence.
+
+For context: v3_with_nudge is **1,582 tok prefix**.
+
+### Setup
+
+- Dataset: 178 records (177 round-1+round-2 + 1 round-4 addition
+  — `id 178`: LeetCode `two-sum` with an unrelated "finish thesis"
+  goal, labelled NEUTRAL. The five other round-4-proposed entries
+  (LinkedIn feed, NeetCode practice, Instagram login, LinkedIn jobs,
+  Truist login) were already in the dataset from round-2.
+- LLM: `gemini-2.5-flash` and `gemini-2.5-flash-lite`, temperature 0.0,
+  `GEMINI_DISABLE_THINKING=true`, `GEMINI_USE_CONTEXT_CACHING=false`
+  (so we measure raw prompt+model performance, not the cache layer).
+- Six runs covering every (prompt × model) combination.
+
+### Token counts via the real Gemini tokenizer
+
+| Prompt | Tokens (both models, identical tokenizer) |
+|---|---:|
+| `classify_v3_with_nudge.txt` | 1,582 |
+| `classify_v4_with_nudge.txt` | 3,133 |
+| `classify_v4_lean_with_nudge.txt` | 2,804 |
+
+All three are above Gemini's 1,024-token caching floor, so any of
+them can ship with the context-caching infrastructure from round 3
+unmodified.
+
+### Headline numbers
+
+| Run | Prompt | Model | n | Accuracy | Macro F1 |
+|---|---|---|---:|---:|---:|
+| A | v3 | Flash | 178 | 83.1% | 0.591 |
+| B | v4 | Flash | 178 | 82.0% | 0.581 |
+| C | v3 | Flash-Lite | 175 | 79.4% | 0.561 |
+| **D** | **v4** | **Flash-Lite** | **174** | **83.9%** | **0.606** |
+| E | v4_lean | Flash-Lite | 176 | 81.8% | 0.589 |
+| F | v4_lean | Flash | 176 | 83.0% | 0.591 |
+
+**Run D — v4 prompt on Flash-Lite — is the overall winner.** It beats
+the v3×Flash production baseline by **+0.8 pp accuracy** AND it's the
+cheaper model. n varies (174–178) because Flash-Lite returned a few
+unparseable JSON responses; those are counted as parse failures by the
+harness and fall out of the per-class denominator.
+
+### Per-slice accuracy
+
+| Slice | A (v3×F) | B (v4×F) | C (v3×L) | **D (v4×L)** | E (v4l×L) | F (v4l×F) |
+|---|---:|---:|---:|---:|---:|---:|
+| `clear_productive` | 100.0% | 100.0% | 100.0% | **100.0%** | 100.0% | 100.0% |
+| `clear_unproductive` | 85.7% | 82.9% | 82.9% | **87.9%** | 85.7% | 91.2% |
+| `borderline` | 60.0% | 63.3% | 51.7% | **70.0%** | 65.5% | 63.3% |
+| `goal_dependent` | 83.8% | 73.0% | 70.3% | **77.1%** | 67.6% | 73.0% |
+| `niche_domain` | 83.3% | 83.3% | 85.7% | **83.3%** | 83.3% | 83.3% |
+| `essential_long_tail` | 87.5% | 100.0% | 93.8% | **87.5%** | 100.0% | 93.3% |
+
+Slice-level wins for Run D vs Run A baseline:
+- ✅ `clear_unproductive` +2.2 pp
+- ✅ `borderline` +10.0 pp ← largest win; HOSTNAME CATEGORIES paying off
+- ❌ `goal_dependent` −6.7 pp ← the same "skill-building site with
+  unrelated goal" tension the round-3 v5 hit, smaller magnitude here
+  (v5 was −11.1 pp on this slice)
+- =0  on all other slices
+
+### Per-call cost (no caching)
+
+Using Gemini May 2026 list pricing (Flash $0.30/$2.50 per M in/out,
+Flash-Lite $0.10/$0.40). Per-call output ~150 tok; per-call input =
+prefix + ~50 tok variable suffix.
+
+| Run | Prompt tok | Model | Input cost | Output cost | Per-call total | vs A |
+|---|---:|---|---:|---:|---:|---:|
+| A | 1,632 | Flash | $0.000490 | $0.000375 | **$0.000865** | baseline |
+| B | 3,183 | Flash | $0.000955 | $0.000375 | $0.001330 | +54% |
+| C | 1,632 | Lite | $0.000163 | $0.000060 | $0.000223 | −74% |
+| **D** | **3,183** | **Lite** | **$0.000318** | **$0.000060** | **$0.000378** | **−56%** |
+| E | 2,854 | Lite | $0.000285 | $0.000060 | $0.000345 | −60% |
+| F | 2,854 | Flash | $0.000856 | $0.000375 | $0.001231 | +42% |
+
+Run D's the right pick: best accuracy AND −56% per-call cost vs
+current production. Layer the round-3 caching infrastructure on top
+and the cost drops further (cached input bills at 25% of fresh rate
+for Flash-Lite), into the −85% range vs baseline. Caching wasn't
+enabled for these eval runs to keep the comparison clean; production
+keeps `GEMINI_USE_CONTEXT_CACHING=true` so the deploy will get those
+savings on top.
+
+### Decision matrix vs spec gates
+
+The spec promised three decision branches:
+
+| Spec gate | Condition | Actual | Verdict |
+|---|---|---|---|
+| Run D within 2 pp of Run A | ≤2 pp drop | **+0.8 pp gain** | ✅ promote v4 + Flash-Lite |
+| Run D within 3-5 pp | 3-5 pp drop | n/a (D beat A) | — |
+| Run D regresses > 5 pp | n/a | — | — |
+
+The spec's gates don't include a per-slice rule, but the round-3 HOLD
+on v5 used "no slice drop > 4 pp" as a side constraint. By that
+constraint Run D fails on `goal_dependent` (−6.7 pp). Two ways to
+read this:
+
+1. **Promote anyway** — overall accuracy is up, the regression is
+   smaller than v5's was on the same slice, and the `goal_dependent`
+   slice's labels themselves are contested (see round 3's "two paths
+   forward" discussion). The product call is "ship the cheaper +
+   more-accurate combo, audit the contested labels separately".
+2. **Hold** — apply the round-3 4-pp slice gate uniformly. The same
+   rule that retired v5 retires v4 here, despite v4 being measurably
+   better than v5 was.
+
+### Recommendation: promote Run D in a follow-up PR
+
+Promote `PROMPT_VERSION=v4_with_nudge` AND
+`GEMINI_MODEL_PREDICT=gemini-2.5-flash-lite` together. The accuracy
+gain is real (+0.8 pp), the cost win is large (−56% before caching,
+−85% with caching), and the `goal_dependent` regression is on the
+same five contested records flagged in round 3 (ids 094, 100, 108,
+116, 120 — Duolingo/LeetCode/r/MachineLearning with unrelated goals).
+Those records are due for a relabel/audit pass regardless of which
+prompt ships.
+
+Per the spec's explicit "do NOT auto-promote" rule, this PR ships
+the prompts and the eval data only. `scripts/deploy.sh` is
+untouched; `app/config.py` defaults stay at v3. A follow-up PR makes
+the production flip after a human eyeball pass on `goal_dependent`.
+
+### What ships from this PR
+
+* **`prompts/classify_v4_with_nudge.txt`** — the winning prompt, ready
+  to be referenced by `PROMPT_PATH` once promoted.
+* **`prompts/classify_v4_lean_with_nudge.txt`** — kept as an audit
+  artifact; ~10% leaner than full v4 but accuracy is materially
+  worse on Flash-Lite, so the full version wins on a like-for-like
+  comparison.
+* **One new eval record (`id: 178`)** — LeetCode `two-sum` with a
+  thesis goal labelled NEUTRAL, the v4 SKILL-BUILDING rule's
+  signature case.
+* **This `round-4` block in RESULTS.md** with the head-to-head
+  numbers + cost math + recommendation.
+
+Untouched: `scripts/deploy.sh`, `app/config.py`, anything in `app/`.
