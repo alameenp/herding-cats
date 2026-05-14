@@ -586,250 +586,407 @@ button.primary:disabled {
 .events .cls[data-cls="UNPRODUCTIVE"] { color: var(--brand-warn); }
 .events .url { color: var(--brand-text-muted); word-break: break-all; }
 
+
 /* ---------------------------------------------------------------------------
- * Strict-mode schedules — list, presets, editor modal.
- * Visual goal: feels like a continuation of the Strict mode toggle directly
- * above it, NOT a separate settings block. Hence the indent + brand-border.
+ * Strict-mode schedules — sidebar list + Todoist-style modal.
+ *
+ * The sidebar shows the heading, a one-line description, the
+ * "+ Add schedule" button, and a compact list of saved schedules.
+ * The actual create/edit form lives in a centered modal (.schedule-modal),
+ * not inline. This keeps the sidebar uncluttered and fixes the
+ * white-on-white contrast bug the previous inline form had (the
+ * sidebar's dark surface made native time-picker text invisible).
+ *
+ * Explicit text/background colors on every input — never let inputs
+ * inherit a parent background that doesn't match their text color.
  * ------------------------------------------------------------------------ */
 
-.strict-schedules {
+.schedules-section {
   margin: 10px 0 4px 0;
-  padding: 12px 12px 10px 12px;
-  border-left: 2px solid var(--brand-border);
-  background: var(--brand-bg);
-  border-radius: 0 4px 4px 0;
 }
-
-.strict-schedules-title {
+.schedules-section-title {
   margin: 0 0 4px 0;
   font-size: 13px;
   font-weight: 600;
   color: var(--brand-text);
 }
-
-.strict-schedules-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 8px 0;
+.schedules-section-desc {
+  margin: 0 0 10px 0;
 }
 
-.schedule-preset {
-  font-size: 11px;
-  padding: 4px 8px;
-  border: 1px solid var(--brand-border);
-  background: var(--brand-bg-elevated, #fff);
-  border-radius: 12px;
+.add-schedule-btn {
+  display: inline-block;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #fff;
+  background: var(--brand-accent);
+  border: 0;
+  border-radius: 999px;
   cursor: pointer;
-  color: var(--brand-text);
 }
-.schedule-preset:hover {
-  border-color: var(--brand-accent);
-  color: var(--brand-accent-strong);
+.add-schedule-btn:hover {
+  background: var(--brand-accent-strong);
 }
 
-.strict-schedule-list {
+.schedule-list {
   list-style: none;
   padding: 0;
-  margin: 8px 0;
+  margin: 10px 0 0 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
-.schedule-empty {
-  padding: 8px 4px;
-  font-style: italic;
-}
-
-.schedule-row {
+.schedule-list-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--brand-border);
-  border-radius: 4px;
-  background: var(--brand-bg-elevated, #fff);
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid #F2D6A8;
+  /* Pill-rounded — fully curved short ends, soft on the long edges.
+     Combined with the smaller padding above, the row reads as a
+     compact chip rather than a card. */
+  border-radius: 999px;
+  /* Subtle light orange-yellow mix — cream-peach. Distinct from the
+     dark sidebar without being the harsh white that came before, and
+     warm enough to read as "saved" UI rather than "empty card". */
+  background: #FFF4D6;
+  /* Hardcoded — was inheriting from the dark sidebar's `--brand-text`
+     (white). The row sets the default for descendants; the label
+     rule below pins it explicitly as a second line of defense. */
+  color: #1F1F35;
 }
-.schedule-row--disabled {
+.schedule-list-row.is-disabled {
   opacity: 0.55;
 }
 
-.schedule-row-main {
+.schedule-list-label {
   flex: 1 1 auto;
   min-width: 0;
-}
-.schedule-row-title {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
-  color: var(--brand-text);
+  /* Explicit dark fill instead of `var(--brand-text)`: the variable
+     resolves to the sidebar's text color (white) at this DOM depth,
+     not the body's. */
+  color: #1F1F35;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  padding: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.schedule-row-subtitle {
-  margin-top: 2px;
+.schedule-list-label:hover {
+  color: #292966;
+  text-decoration: underline;
 }
 
-.schedule-row-actions {
+.schedule-list-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
-.schedule-row-actions button {
-  font-size: 11px;
-  padding: 3px 8px;
+
+/* Small toggle switch — square-ish, brand-accent on. Kept simple
+   because the schedule list rows are dense and a full-size .toggle
+   would dominate the row. */
+.schedule-toggle {
+  position: relative;
+  display: inline-block;
+  width: 32px;
+  height: 18px;
+  cursor: pointer;
+}
+.schedule-toggle input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.schedule-toggle-slider {
+  position: absolute;
+  inset: 0;
+  background: var(--brand-border);
+  border-radius: 999px;
+  transition: background 120ms;
+}
+.schedule-toggle-slider::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  background: #fff;
+  border-radius: 50%;
+  transition: transform 120ms;
+}
+.schedule-toggle input:checked + .schedule-toggle-slider {
+  background: var(--brand-accent);
+}
+.schedule-toggle input:checked + .schedule-toggle-slider::before {
+  transform: translateX(14px);
+}
+
+.schedule-row-delete {
+  border: 0;
   background: transparent;
-  border: 1px solid var(--brand-border);
+  font-size: 18px;
+  line-height: 1;
+  color: var(--brand-text-muted);
+  cursor: pointer;
+  padding: 2px 6px;
   border-radius: 3px;
-  cursor: pointer;
-  color: var(--brand-text);
 }
-.schedule-row-actions button:hover {
-  border-color: var(--brand-accent);
-}
-.schedule-row-actions .schedule-delete-btn:hover {
-  border-color: var(--brand-warn);
+.schedule-row-delete:hover {
   color: var(--brand-warn);
+  background: rgba(220, 80, 60, 0.08);
 }
 
-.schedule-upgrade-hint {
+.schedules-upgrade-hint {
+  margin: 8px 0 0;
   font-style: italic;
-  margin: 6px 0;
 }
 
-.schedule-add {
-  margin-top: 4px;
-  width: 100%;
-  padding: 6px 8px;
-  font-size: 12px;
-  background: var(--brand-bg-elevated, #fff);
-  border: 1px dashed var(--brand-border);
-  border-radius: 4px;
-  cursor: pointer;
-  color: var(--brand-text);
-}
-.schedule-add:hover:not([disabled]) {
-  border-style: solid;
-  border-color: var(--brand-accent);
-  color: var(--brand-accent-strong);
-}
-.schedule-add[disabled] {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
+/* -------- Modal: backdrop + card -------------------------------------- */
 
-/* Schedule editor — inline overlay, not a true modal. Position: fixed
- * with a backdrop so it floats above the form regardless of scroll
- * position. Centered with flex.
- */
-.schedule-editor {
+.schedule-modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.32);
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 1000;
+  animation: schedule-fade-in 120ms ease-out;
 }
-.schedule-editor[hidden] {
-  display: none;
-}
+.schedule-modal-backdrop[hidden] { display: none; }
 
-.schedule-editor-card {
-  background: var(--brand-bg-elevated, #fff);
-  border-radius: 8px;
-  padding: 18px 20px;
-  width: 360px;
+.schedule-modal {
+  width: 420px;
   max-width: 92vw;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
-}
-.schedule-editor-card h3 {
-  margin: 0 0 12px 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-.schedule-editor-card label {
-  display: block;
-  font-size: 12px;
-  margin: 10px 0 4px;
-  color: var(--brand-text-muted);
-}
-.schedule-editor-card input[type="text"],
-.schedule-editor-card input[type="time"] {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--brand-border);
-  border-radius: 3px;
-  font-size: 13px;
-  font-family: inherit;
-  background: var(--brand-bg);
-  color: var(--brand-text);
+  background: #fff;
+  color: #1F1F35;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow:
+    0 24px 48px rgba(0, 0, 0, 0.3),
+    0 4px 12px rgba(0, 0, 0, 0.15);
+  animation: schedule-pop-in 180ms ease-out;
+  transform-origin: center;
 }
 
-.schedule-days {
+@keyframes schedule-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes schedule-pop-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.schedule-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.schedule-modal-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #1F1F35;
+}
+.schedule-modal-close {
+  background: transparent;
+  border: 0;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+  color: #6E6E8C;
+  padding: 0 4px;
+  border-radius: 3px;
+}
+.schedule-modal-close:hover {
+  color: #1F1F35;
+}
+
+.schedule-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.schedule-field-label {
+  display: block;
+  margin: 4px 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6E6E8C;
+}
+
+/* -------- Day pills -------------------------------------------------- */
+
+.day-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  border: none;
-  padding: 0;
-  margin: 8px 0;
-}
-.schedule-days legend {
-  font-size: 12px;
-  color: var(--brand-text-muted);
-  margin-bottom: 4px;
-}
-.schedule-days label {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--brand-border);
-  border-radius: 12px;
-  cursor: pointer;
-  font-size: 11px;
-  color: var(--brand-text);
-}
-.schedule-days label:has(input:checked) {
-  background: var(--brand-accent);
-  color: var(--brand-bg);
-  border-color: var(--brand-accent);
-}
-.schedule-days input {
-  /* Hide the native checkbox; the chip pseudo-handles state via :has(). */
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.schedule-time-row {
-  display: grid;
-  grid-template-columns: auto 1fr auto 1fr;
-  align-items: center;
   gap: 6px;
-  margin: 10px 0 4px;
 }
-.schedule-time-row label {
-  margin: 0;
-  font-size: 12px;
+.day-pill {
+  min-width: 60px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #D1D5DB;
+  background: transparent;
+  color: #1F1F35;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 80ms, color 80ms, border-color 80ms;
+}
+.day-pill:hover:not(.is-selected) {
+  background: #F3F4F6;
+}
+.day-pill.is-selected {
+  background: #292966;
+  color: #fff;
+  border-color: #292966;
+}
+.day-pill.is-selected:hover {
+  background: #3A3A6E;
 }
 
-.schedule-editor-actions {
+/* -------- Time pickers ----------------------------------------------- */
+
+.time-row {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 14px;
+  gap: 16px;
+  margin: 4px 0;
+}
+.time-field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.time-field input[type="time"] {
+  width: 140px;
+  max-width: 100%;
+  padding: 8px 12px;
+  font-size: 14px;
+  font-family: inherit;
+  /* Explicit foreground + background — the inputs USED to inherit the
+     dark sidebar color and the user couldn't see what they typed.
+     Hard-pin these to be sure the contrast holds in every host
+     surface. */
+  color: #1F1F35;
+  background: #FFFFFF;
+  border: 1px solid #D1D5DB;
+  border-radius: 8px;
+}
+.time-field input[type="time"]:focus {
+  outline: none;
+  border-color: #292966;
+  box-shadow: 0 0 0 3px rgba(41, 41, 102, 0.12);
+}
+.time-field input[type="time"].is-invalid {
+  border-color: #D1453B;
+  background: #FFF5F5;
 }
 
-.schedule-editor-error {
-  margin: 8px 0 0;
-  padding: 6px 8px;
-  font-size: 12px;
-  color: var(--brand-warn);
-  background: rgba(220, 80, 60, 0.06);
-  border-radius: 3px;
+/* -------- Preset chips inside the modal ------------------------------ */
+
+.schedule-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.preset-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+  color: #1F1F35;
+  background: transparent;
+  border: 1px solid #D1D5DB;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.preset-btn:hover {
+  background: #F3F4F6;
+}
+
+/* -------- Inline validation message ---------------------------------- */
+
+.schedule-error {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: #B23C32;
+  background: #FFF5F5;
+  border: 1px solid #F5BCB6;
+  border-radius: 6px;
+}
+
+/* -------- Footer ----------------------------------------------------- */
+
+.schedule-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #E5E7EB;
+}
+.schedule-modal-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.schedule-cancel-btn {
+  background: transparent;
+  border: 0;
+  color: #6E6E8C;
+  font-size: 14px;
+  cursor: pointer;
+  padding: 8px 16px;
+}
+.schedule-cancel-btn:hover {
+  color: #1F1F35;
+  text-decoration: underline;
+}
+.schedule-save-btn {
+  background: #292966;
+  color: #fff;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 24px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.schedule-save-btn:hover:not([disabled]) {
+  background: #3A3A6E;
+}
+.schedule-save-btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.schedule-delete-btn {
+  background: transparent;
+  border: 0;
+  color: #D1453B;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 8px 0;
+}
+.schedule-delete-btn:hover {
+  text-decoration: underline;
+}
+.schedule-delete-btn[hidden] {
+  display: none;
 }

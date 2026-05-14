@@ -86,97 +86,21 @@
             escape per site, with more frequent nudges in that window.
           </p>
 
-          <div class="strict-schedules" id="strictSchedules">
-            <div class="strict-schedules-header">
-              <h3 class="strict-schedules-title">Schedules</h3>
-              <p class="muted small">
-                Auto-toggle strict mode on a weekly repeat. Manual toggle wins
-                until the next scheduled transition.
-              </p>
-            </div>
-
-            <div class="strict-schedules-presets" role="group" aria-label="Quick presets">
-              <button type="button" class="schedule-preset" data-preset="workweek">
-                Mon-Fri 9-5
-              </button>
-              <button type="button" class="schedule-preset" data-preset="morning">
-                Mornings 8-12
-              </button>
-              <button type="button" class="schedule-preset" data-preset="afternoon">
-                Afternoons 2-5
-              </button>
-            </div>
-
-            <ul id="strict-schedule-list" class="strict-schedule-list">
-              <!-- Populated by options.js renderSchedules() -->
-            </ul>
-
-            <p class="muted small schedule-upgrade-hint" id="scheduleUpgradeHint" hidden>
-              Pro feature — upgrade to add unlimited schedules.
+          <div class="schedules-section" id="strictSchedules">
+            <h3 class="schedules-section-title">Schedules</h3>
+            <p class="muted small schedules-section-desc">
+              Auto-toggle strict mode on a weekly repeat. Manual toggle wins
+              until the next scheduled transition.
             </p>
-
-            <button type="button" id="addScheduleBtn" class="schedule-add">
+            <button type="button" id="addScheduleBtn" class="add-schedule-btn">
               + Add schedule
             </button>
-          </div>
-
-          <!-- Schedule editor modal — hidden by default, shown by options.js -->
-          <div
-            id="scheduleEditor"
-            class="schedule-editor"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="scheduleEditorTitle"
-            hidden
-          >
-            <div class="schedule-editor-card">
-              <h3 id="scheduleEditorTitle">New schedule</h3>
-
-              <label for="scheduleName">Name (optional)</label>
-              <input
-                type="text"
-                id="scheduleName"
-                placeholder="e.g. Deep work mornings"
-                maxlength="80"
-              />
-
-              <fieldset class="schedule-days">
-                <legend>Days</legend>
-                <label><input type="checkbox" data-day="0" /><span>Sun</span></label>
-                <label><input type="checkbox" data-day="1" /><span>Mon</span></label>
-                <label><input type="checkbox" data-day="2" /><span>Tue</span></label>
-                <label><input type="checkbox" data-day="3" /><span>Wed</span></label>
-                <label><input type="checkbox" data-day="4" /><span>Thu</span></label>
-                <label><input type="checkbox" data-day="5" /><span>Fri</span></label>
-                <label><input type="checkbox" data-day="6" /><span>Sat</span></label>
-              </fieldset>
-
-              <div class="schedule-time-row">
-                <label for="scheduleStart">Start</label>
-                <input type="time" id="scheduleStart" required />
-                <label for="scheduleEnd">End</label>
-                <input type="time" id="scheduleEnd" required />
-              </div>
-              <p class="muted small" id="scheduleOvernightHint" hidden>
-                End is earlier than start — this schedule spans midnight.
-              </p>
-
-              <label class="tone-option" for="scheduleEnabled">
-                <input type="checkbox" id="scheduleEnabled" checked />
-                <span>Enabled</span>
-              </label>
-
-              <div class="schedule-editor-actions">
-                <button type="button" id="scheduleCancel" class="secondary">
-                  Cancel
-                </button>
-                <button type="button" id="scheduleSave" class="primary">
-                  Save
-                </button>
-              </div>
-
-              <p class="schedule-editor-error" id="scheduleEditorError" hidden></p>
-            </div>
+            <ul id="scheduleList" class="schedule-list">
+              <!-- Rows rendered by renderScheduleList() in options.js -->
+            </ul>
+            <p class="muted small schedules-upgrade-hint" id="scheduleUpgradeHint" hidden>
+              Pro feature — upgrade to add unlimited schedules.
+            </p>
           </div>
 
           <label class="tone-option" for="nudgeAudioEnabled">
@@ -387,6 +311,90 @@
         </section>
       </aside>
     </main>
+
+    <!--
+      Schedule modal. Lives at body-level (not nested inside the
+      sidebar) so the backdrop + centered card aren't constrained by
+      the sidebar's width or scroll position. Hidden by default; the
+      `hidden` attribute is removed by options.js openScheduleModal().
+    -->
+    <div
+      class="schedule-modal-backdrop"
+      id="scheduleModalBackdrop"
+      hidden
+    >
+      <div
+        class="schedule-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="scheduleModalTitle"
+      >
+        <header class="schedule-modal-header">
+          <h2 id="scheduleModalTitle">Schedule strict mode</h2>
+          <button
+            type="button"
+            class="schedule-modal-close"
+            id="scheduleModalClose"
+            aria-label="Close"
+          >×</button>
+        </header>
+        <section class="schedule-modal-body">
+          <label class="schedule-field-label">Days</label>
+          <div class="day-pills" id="dayPills" role="group" aria-label="Days of the week">
+            <button type="button" class="day-pill" data-day="1">Mon</button>
+            <button type="button" class="day-pill" data-day="2">Tue</button>
+            <button type="button" class="day-pill" data-day="3">Wed</button>
+            <button type="button" class="day-pill" data-day="4">Thu</button>
+            <button type="button" class="day-pill" data-day="5">Fri</button>
+            <button type="button" class="day-pill" data-day="6">Sat</button>
+            <button type="button" class="day-pill" data-day="0">Sun</button>
+          </div>
+          <div class="time-row">
+            <div class="time-field">
+              <label class="schedule-field-label" for="schedStart">Start time</label>
+              <input type="time" id="schedStart" />
+            </div>
+            <div class="time-field">
+              <label class="schedule-field-label" for="schedEnd">End time</label>
+              <input type="time" id="schedEnd" />
+            </div>
+          </div>
+          <label class="schedule-field-label">Quick presets</label>
+          <div class="schedule-presets" role="group" aria-label="Preset schedules">
+            <button type="button" class="preset-btn" data-preset="weekdays">
+              Weekdays 9–5
+            </button>
+            <button type="button" class="preset-btn" data-preset="mornings">
+              Mornings Mon–Fri 8–12
+            </button>
+            <button type="button" class="preset-btn" data-preset="afternoons">
+              Afternoons Mon–Fri 2–5
+            </button>
+          </div>
+          <p class="schedule-error" id="scheduleError" hidden></p>
+        </section>
+        <footer class="schedule-modal-footer">
+          <button
+            type="button"
+            class="schedule-delete-btn"
+            id="scheduleDeleteBtn"
+            hidden
+          >Delete schedule</button>
+          <div class="schedule-modal-actions">
+            <button
+              type="button"
+              class="schedule-cancel-btn"
+              id="scheduleCancelBtn"
+            >Cancel</button>
+            <button
+              type="button"
+              class="schedule-save-btn"
+              id="scheduleSaveBtn"
+            >Save</button>
+          </div>
+        </footer>
+      </div>
+    </div>
 
     <script type="module" src="options.js"></script>
   </body>
