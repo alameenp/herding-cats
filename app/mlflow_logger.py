@@ -32,6 +32,29 @@ def configure() -> None:
 # LLM; they are never persisted on our infrastructure (no MLflow, no DB, no
 # logs). Eval-harness scripts under scripts/evaluate_*.py are a separate path
 # — those run against a labelled dataset of URLs we own, not user data.
+def _active_model_name() -> str:
+    """Resolve the model name of the *currently active* LLM provider.
+
+    `settings.MODEL_NAME` is the Ollama-era default (`llama3.2:3b`)
+    that pre-dates the multi-provider abstraction; reading it directly
+    means MLflow misreports "llama3.2:3b" on every Cloud-Run call
+    served by Gemini, because production sets `LLM_PROVIDER=gemini`
+    and `GEMINI_MODEL` but never overrides `MODEL_NAME`. Resolve via
+    the provider switch so the model recorded matches the model that
+    actually answered the request.
+    """
+    provider = (settings.LLM_PROVIDER or "ollama").lower()
+    if provider == "gemini":
+        return settings.GEMINI_MODEL or settings.MODEL_NAME
+    if provider == "anthropic":
+        return settings.ANTHROPIC_MODEL or settings.MODEL_NAME
+    if provider == "openai":
+        return settings.OPENAI_MODEL or settings.MODEL_NAME
+    # ollama (default) and any unknown provider fall through to the
+    # MODEL_NAME setting — the historical behaviour for the Ollama path.
+    return settings.MODEL_NAME
+
+
 def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
     try:
         # Cheap when the cached token is fresh; refreshes ~10 min before
@@ -41,7 +64,13 @@ def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
         with mlflow.start_run(nested=nested):
             mlflow.log_params(
                 {
-                    "model_name": settings.MODEL_NAME,
+                    "model_name": _active_model_name(),
+                    # `llm_provider` is logged alongside so the MLflow UI
+                    # makes the provider switch explicit — without it,
+                    # "model_name=gemini-2.5-flash" alone leaves you
+                    # guessing whether it came via Vertex / native API /
+                    # something else.
+                    "llm_provider": (settings.LLM_PROVIDER or "ollama").lower(),
                     "prompt_version": output.get(
                         "prompt_version", settings.PROMPT_VERSION
                     ),
