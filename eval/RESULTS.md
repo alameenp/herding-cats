@@ -327,34 +327,135 @@ keep `GEMINI_MODEL_PREDICT=""` in deploy.sh, and note the regression
 in this file so a future re-eval against an updated Flash-Lite SKU
 catches it.
 
-### Status
+### Headline numbers
 
-- **Prompt + caching + trimming code: shipped this PR.**
-- **Eval runs: pending API budget.** The MLflow experiment table
-  below is reserved; the next commit on this branch fills it after
-  the three runs land. `scripts/deploy.sh` ships v5 with the
-  context-caching kill switch ON and `GEMINI_MODEL_PREDICT` empty —
-  i.e. the safe default that requires gate #2 to *promote* the
-  Flash-Lite swap rather than rolling it out automatically.
-
-### Headline numbers (TBD — fill after eval runs)
-
-| Run | Prompt | Model | Caching | Accuracy | Macro F1 | Avg input tok | Avg cost / call |
+| Run | Prompt | Model | Caching | Accuracy | Macro F1 | Avg latency | n |
 |---|---|---|---|---:|---:|---:|---:|
-| A | v3_with_nudge | gemini-2.5-flash | off | — | — | — | — |
-| B | v5 | gemini-2.5-flash | on | — | — | — | — |
-| C | v5 | gemini-2.5-flash-lite | on | — | — | — | — |
+| A | v3_with_nudge | gemini-2.5-flash | off | **83.1%** | 0.588 | 1,060 ms | 177 |
+| B | v5 | gemini-2.5-flash | on | 80.8% | 0.568 | 1,119 ms | 177 |
+| C | v5 | gemini-2.5-flash-lite | on | 78.9% | 0.552 | 1,046 ms | 171 (6× 503) |
 
-### Per-slice accuracy (TBD)
+Caching fired correctly in B and C — exactly 1 POST to
+`/v1beta/cachedContents` followed by 177 (or 171) calls referencing
+that cache. Latency is essentially unchanged because the cache lookup
+adds a round-trip that roughly cancels the input-token savings; the
+benefit is on **cost**, not on wall time. Flash-Lite hit 6 transient
+503s during Run C; the eval harness records those as parse failures
+and they fall out of the per-class denominator, so Run C's n is 171.
 
-| Slice | A | B | C | B−A | C−B |
+### Per-class precision / recall / F1 (selected)
+
+| Run | Class | Precision | Recall | F1 |
+|---|---|---:|---:|---:|
+| A | PRODUCTIVE | 0.830 | 0.989 | 0.903 |
+| A | NEUTRAL | 0.625 | 0.526 | 0.571 |
+| A | UNPRODUCTIVE | 1.000 | 0.780 | 0.876 |
+| B | PRODUCTIVE | 0.822 | 0.989 | 0.898 |
+| B | NEUTRAL | 0.600 | 0.553 | 0.575 |
+| B | UNPRODUCTIVE | 0.971 | 0.680 | 0.800 |
+| C | PRODUCTIVE | 0.782 | 0.977 | 0.869 |
+| C | NEUTRAL | 0.600 | 0.500 | 0.545 |
+| C | UNPRODUCTIVE | 1.000 | 0.660 | 0.795 |
+
+The drop in UNPRODUCTIVE **recall** from A → B (0.780 → 0.680) is the
+fingerprint of v5's SKILL-BUILDING heuristic doing what it was
+designed to: pages that v3_with_nudge classified UNPRODUCTIVE now go
+NEUTRAL. Whether that's the right call is the open product question
+(see HOLD decision below).
+
+### Per-slice accuracy
+
+| Slice | A | B | C | B − A | C − B |
 |---|---:|---:|---:|---:|---:|
-| `clear_productive` | — | — | — | — | — |
-| `clear_unproductive` | — | — | — | — | — |
-| `borderline` | — | — | — | — | — |
-| `goal_dependent` | — | — | — | — | — |
-| `niche_domain` | — | — | — | — | — |
-| `essential_long_tail` | — | — | — | — | — |
+| `clear_productive` | 100.0% | 100.0% | 100.0% | +0.0 | +0.0 |
+| `clear_unproductive` | 85.7% | 85.7% | 84.8% | +0.0 | −0.9 |
+| `borderline` | 60.0% | 60.0% | 55.2% | +0.0 | −4.8 |
+| `goal_dependent` | 83.3% | 72.2% | 64.7% | **−11.1 pp ✗** | −7.5 |
+| `niche_domain` | 83.3% | 83.3% | 83.3% | +0.0 | +0.0 |
+| `essential_long_tail` | 87.5% | 87.5% | 93.3% | +0.0 | +5.8 |
+
+### Gate #1 — promotion criteria
+
+| Criterion | Threshold | Actual | Verdict |
+|---|---|---|---|
+| Overall accuracy within 2 pp of A | ≤ 2 pp drop | −2.3 pp | ❌ (just over) |
+| No slice drop > 4 pp | ≤ 4 pp | `goal_dependent` −11.1 pp | ❌ |
+| `clear_unproductive` ≥ baseline | ≥ 0 pp | +0.0 pp | ✅ (no improvement) |
+| Input tokens drop ≥ 50% | ≥ 50% | (token counts not in CSV; cache hit confirmed via HTTP logs) | n/a |
+
+**Result: Gate #1 fails.**
+
+### Gate #2 — moot but recorded
+
+Flash-Lite would have been evaluated against Run B's bar. Since
+Run B doesn't promote, Flash-Lite doesn't either. For the record:
+
+| Criterion | Threshold | Actual (C vs B) | Verdict |
+|---|---|---|---|
+| Accuracy within 3 pp of B | ≤ 3 pp | −1.9 pp | ✅ |
+| No slice drop > 5 pp vs B | ≤ 5 pp | `goal_dependent` −7.5 pp | ❌ |
+
+Flash-Lite tracks Flash on overall accuracy on this prompt but
+amplifies the same `goal_dependent` regression v5 introduces. Don't
+swap to Flash-Lite as a workaround for a prompt that already
+regressed on this slice — both symptoms point at the same root cause.
+
+### Decision: HOLD v5
+
+Same shape as Round 2's v4 HOLD. The SKILL-BUILDING heuristic does
+its intended job — Duolingo / LeetCode / NeetCode get bucketed as
+NEUTRAL when the goal is unrelated — but the dataset's labelling
+philosophy says those same cases are UNPRODUCTIVE ("wholesome
+ambient learning is still off-task when the midterm is on Friday").
+
+The deciding question is the **product** call from round 2's
+HOLD decision, restated and still unanswered: *what should a user
+feel when the nudge fires on Duolingo at midterm time*. Two paths
+to v5.1:
+
+1. **Tighten the heuristic** — keep SOCIAL MEDIA + LOGIN-PAGE, drop
+   or narrow SKILL-BUILDING. Rerun. Predicted outcome: recovers
+   `goal_dependent` while keeping the SOCIAL MEDIA wins from round
+   2 (those are still in v5).
+2. **Relabel the dataset** — audit the five `goal_dependent`
+   records v3 got right and v5 got wrong (same five ids that v4 also
+   missed: 094 / 100 / 108 / 116 / 120). Decide whether the labels
+   should be NEUTRAL instead. If yes, both v4 and v5 retroactively
+   look much better and the next iteration should ship.
+
+Either path is one PR away from a working v5.1; the cost-optimisation
+machinery (caching, predict-model override, URL trim, title cap) is
+in place and ready.
+
+### What ships from this PR despite the HOLD
+
+* **Caching infrastructure** stays — works correctly when the prefix
+  matches; transparent no-op for v3_with_nudge (rendered prompt
+  doesn't match the raw prefix because `$personal_context` is
+  substituted, so the prefix-match branch falls through to inline
+  and the cache is never created). Production sees no behavioural
+  change from caching being wired up while v3_with_nudge is active.
+* **URL trim + page-title cap** stay — they're prompt-version
+  agnostic and shrink every /predict payload regardless of which
+  prompt is loaded.
+* **Gemini provider's `prompt_prefix` / `predict=True` plumbing**
+  stays — ready for v5.1.
+* **`prompts/classify_v5.txt`** stays in the repo as an audit-trail
+  copy. `PROMPT_VERSION` reverts to `v3` (i.e. `v3_with_nudge`) in
+  `app/config.py` and `scripts/deploy.sh`.
+* **eval/dataset.jsonl** is unchanged — the 12 round-2 records stay,
+  same as the v4 HOLD.
+
+### Reproduce
+
+```bash
+GEMINI_USE_CONTEXT_CACHING=false PYTHONPATH=. \
+  python scripts/evaluate_prompt.py --prompt v3_with_nudge --temperature 0.0
+GEMINI_USE_CONTEXT_CACHING=true PYTHONPATH=. \
+  python scripts/evaluate_prompt.py --prompt v5 --temperature 0.0
+GEMINI_USE_CONTEXT_CACHING=true GEMINI_MODEL_PREDICT=gemini-2.5-flash-lite \
+  PYTHONPATH=. python scripts/evaluate_prompt.py --prompt v5 --temperature 0.0
+```
 
 ### Sanity check (regardless of eval)
 
