@@ -661,25 +661,68 @@
     return false;
   }
 
-  function _buildTermRegex(terms) {
-    if (!terms || terms.size === 0) return null;
-    // Escape regex special chars in each term, sort by length desc so
-    // "FIR filter" wins over "FIR" when both are saved.
-    const sorted = Array.from(terms)
-      .filter((t) => t && t.length > 0)
-      .sort((a, b) => b.length - a.length);
-    if (sorted.length === 0) return null;
-    const escaped = sorted.map((t) =>
-      t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  // ── Matcher ─────────────────────────────────────────────────────────
+  // Inline mirror of `buildMatcher` from lib/glossary.js. Content
+  // scripts can't statically import ES modules in MV3, and this needs
+  // to run synchronously on the bootstrap path. Keep IDENTICAL to the
+  // lib copy — tests cover the lib version; drift between the two
+  // shows up as inline highlights silently disagreeing with the
+  // glossary review page.
+  //
+  // Returns `{ regex, lookup, variantCount }` or null when there's
+  // nothing matchable. `regex` group 1 = lowercased stem; `m[0]` =
+  // stem + optional suffix (what we display). `lookup` maps the
+  // lowercased stem (term or synonym) to its canonical entry term
+  // so the tooltip can resolve a synonym hit back to the saved entry.
+  const _SUFFIX_GROUP = "(?:s|es|ed|ing|er|ers|'s)?";
+  const _MAX_VARIANTS = 5000;
+
+  function _buildMatcher(entries) {
+    if (!entries || entries.length === 0) return null;
+    const lookup = new Map();
+    let stop = false;
+    for (const e of entries) {
+      if (stop) break;
+      if (!e || typeof e.term !== "string") continue;
+      const t = e.term.trim().toLowerCase();
+      if (!t) continue;
+      if (lookup.size >= _MAX_VARIANTS) { stop = true; break; }
+      if (!lookup.has(t)) lookup.set(t, t);
+    }
+    for (const e of entries) {
+      if (stop) break;
+      if (!e || typeof e.term !== "string") continue;
+      const canonical = e.term.trim().toLowerCase();
+      if (!canonical) continue;
+      const syns = Array.isArray(e.synonyms) ? e.synonyms : [];
+      for (const s of syns) {
+        if (typeof s !== "string") continue;
+        const v = s.trim().toLowerCase();
+        if (!v) continue;
+        if (lookup.has(v)) continue;
+        if (lookup.size >= _MAX_VARIANTS) { stop = true; break; }
+        lookup.set(v, canonical);
+      }
+    }
+    if (lookup.size === 0) return null;
+    const variants = Array.from(lookup.keys()).sort(
+      (a, b) => b.length - a.length,
     );
-    // Word boundaries on both sides — avoids matching "FIR" inside
-    // "FIRMWARE". `i` flag for case-insensitive matching.
-    return new RegExp(`\\b(${escaped.join("|")})\\b`, "gi");
+    const escaped = variants.map((v) =>
+      v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    );
+    const pattern = `\\b(${escaped.join("|")})${_SUFFIX_GROUP}\\b`;
+    return {
+      regex: new RegExp(pattern, "gi"),
+      lookup,
+      variantCount: lookup.size,
+    };
   }
 
-  function _wrapMatchesInTextNode(node, regex) {
+  function _wrapMatchesInTextNode(node, matcher) {
     const text = node.nodeValue;
     if (!text || text.length < 2) return false;
+    const { regex, lookup } = matcher;
     regex.lastIndex = 0;
     if (!regex.test(text)) return false;
     regex.lastIndex = 0;
@@ -690,8 +733,13 @@
       if (m.index > last) {
         frag.appendChild(document.createTextNode(text.slice(last, m.index)));
       }
+      // m[1] is the stem (without the optional suffix); m[0] is the
+      // full match including the suffix and is what we render so the
+      // visible highlight matches the actual word on the page.
+      const stem = m[1].toLowerCase();
+      const canonical = lookup.get(stem) || stem;
       const el = document.createElement(HIGHLIGHT_TAG);
-      el.dataset.term = m[1].toLowerCase();
+      el.dataset.term = canonical;
       el.textContent = m[0];
       frag.appendChild(el);
       last = m.index + m[0].length;
@@ -705,11 +753,11 @@
     return true;
   }
 
-  let activeRegex = null;
+  let activeMatcher = null;
   let highlightObserver = null;
 
-  function _highlightRoot(root, regex) {
-    if (!regex || !root) return;
+  function _highlightRoot(root, matcher) {
+    if (!matcher || !root) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(n) {
         if (_shouldSkipNode(n.parentNode)) return NodeFilter.FILTER_REJECT;
@@ -722,7 +770,7 @@
     while ((n = walker.nextNode())) targets.push(n);
     for (const node of targets) {
       try {
-        _wrapMatchesInTextNode(node, regex);
+        _wrapMatchesInTextNode(node, matcher);
       } catch {
         /* a host page mutating during our walk is fine; skip */
       }
@@ -730,35 +778,32 @@
   }
 
   async function _rebuildHighlights() {
-    const set = await (async () => {
-      const all = await readEntries();
-      return new Set(Object.keys(all));
-    })();
-    activeRegex = _buildTermRegex(set);
+    const all = await readEntries();
+    activeMatcher = _buildMatcher(Object.values(all));
     // Strip prior highlights so a deleted term unhighlights.
     for (const old of document.querySelectorAll(HIGHLIGHT_TAG.toLowerCase())) {
       const txt = document.createTextNode(old.textContent || "");
       if (old.parentNode) old.parentNode.replaceChild(txt, old);
     }
-    if (!activeRegex) return;
+    if (!activeMatcher) return;
     if (!document.body) return;
-    _highlightRoot(document.body, activeRegex);
+    _highlightRoot(document.body, activeMatcher);
   }
 
   function _wireMutationObserver() {
     if (highlightObserver) return;
     highlightObserver = new MutationObserver((muts) => {
-      if (!activeRegex) return;
+      if (!activeMatcher) return;
       for (const m of muts) {
         for (const node of m.addedNodes) {
           if (!node) continue;
           if (node.nodeType === 1) {
             if (_shouldSkipNode(node)) continue;
-            _highlightRoot(node, activeRegex);
+            _highlightRoot(node, activeMatcher);
           } else if (node.nodeType === 3) {
             if (_shouldSkipNode(node.parentNode)) continue;
             try {
-              _wrapMatchesInTextNode(node, activeRegex);
+              _wrapMatchesInTextNode(node, activeMatcher);
             } catch {
               /* swallow */
             }
