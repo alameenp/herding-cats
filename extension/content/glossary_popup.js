@@ -876,20 +876,39 @@
     activeTooltip = tip;
   }
 
-  // Strict-tag-match handlers — restored from the original PR #59
-  // shape after the layered "fixes" in PRs #67 / #68 stopped the
-  // tooltip from appearing on the kind of plain-text pages where it
-  // used to work. The strict check (target must literally be the
-  // <hc-term> element) avoids the bubbling-mouseover storm you get
-  // when ancestor-walking matches every internal span/text-node
-  // crossing inside the term. The Claude.ai case where text is
-  // wrapped in a syntax-highlighter span (so the raw target is a
-  // child) is still broken; tackling that needs a more careful
-  // approach than the ancestor walk we tried — TBD.
+  // Walk up to 3 ancestors looking for an enclosing <hc-term>. Some
+  // SPAs (Claude.ai, parts of GitHub) wrap term text in extra spans
+  // for syntax highlighting / selection handling, so the raw
+  // mouseover target is a nested element rather than the <hc-term>
+  // itself. Without the walk, the strict tagName check would never
+  // match those pages and the tooltip would never fire there.
+  function _findHighlightAncestor(node) {
+    let cur = node;
+    let depth = 0;
+    while (cur && depth < 4) {
+      if (cur.tagName === HIGHLIGHT_TAG) return cur;
+      cur = cur.parentElement;
+      depth += 1;
+    }
+    return null;
+  }
+
+  // Synthesise mouseenter/mouseleave semantics on top of bubbling
+  // mouseover/mouseout. The ancestor walk above makes these handlers
+  // fire on every internal child crossing inside <hc-term> too — on
+  // a plain page that's harmless (text-node-only terms produce no
+  // internal events), but on a page where the term contains a
+  // <strong> or a syntax-highlighter span, every micro-movement
+  // would otherwise constantly cancel and reset the 300 ms open
+  // timer. relatedTarget is the element the mouse is coming FROM
+  // (mouseover) / going TO (mouseout); if it's still inside the
+  // same hc-term, this is an internal cross — ignore it.
 
   function _onPageMouseover(e) {
-    const t = e.target;
-    if (!t || t.tagName !== HIGHLIGHT_TAG) return;
+    const t = _findHighlightAncestor(e.target);
+    if (!t) return;
+    // Internal cross between two children of the same hc-term.
+    if (e.relatedTarget && t.contains(e.relatedTarget)) return;
     if (hoverCloseTimer) {
       clearTimeout(hoverCloseTimer);
       hoverCloseTimer = null;
@@ -899,8 +918,20 @@
   }
 
   function _onPageMouseout(e) {
-    const t = e.target;
-    if (!t || t.tagName !== HIGHLIGHT_TAG) return;
+    const t = _findHighlightAncestor(e.target);
+    if (!t) return;
+    // Internal cross — not really leaving the term.
+    if (e.relatedTarget && t.contains(e.relatedTarget)) return;
+    // Moving from <hc-term> INTO the open tooltip. Don't start the
+    // close timer — the user is reaching for the "Open card" button.
+    // The tooltip's own mouseleave will hide it once they leave.
+    if (
+      e.relatedTarget &&
+      activeTooltip &&
+      activeTooltip.contains(e.relatedTarget)
+    ) {
+      return;
+    }
     if (hoverOpenTimer) {
       clearTimeout(hoverOpenTimer);
       hoverOpenTimer = null;
