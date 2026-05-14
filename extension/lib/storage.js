@@ -24,6 +24,11 @@ export const KEYS = {
   // Per-tab pending nudge context. The full key is
   // `${PENDING_NUDGE_PREFIX}${tabId}` — value lives in lib/nudge.js.
   PENDING_NUDGE_PREFIX: "pending_nudge_",
+  // Array of strict-mode schedule records (see lib/strict-schedule.js
+  // for shape + semantics). Lives at the top level — NOT nested inside
+  // settings — because the schedule list grows independently of
+  // settings and we don't want every settings write to rewrite it.
+  STRICT_SCHEDULES: "strict_schedules",
 };
 
 export const VALID_TONES = ["gentle", "direct", "dry_humor"];
@@ -56,6 +61,17 @@ const DEFAULT_SETTINGS = {
   strictModeEnabled: false,
   strictModeCooldownMs: 5 * 60 * 1000,
   strictModeNudgeFrequencyMs: 90 * 1000,
+  // Manual-override timestamp (ms epoch). Set by recordManualOverride
+  // in lib/strict-schedule.js when the user toggles strict mode AGAINST
+  // an active scheduled window. While Date.now() < overrideUntil the
+  // schedule alarm leaves strictModeEnabled alone; the next transition
+  // clears it and the schedule resumes control. 0 = no active override.
+  overrideUntil: 0,
+  // Paid-tier flag — stubbed for now (every user is `false`). Gates the
+  // "more than 1 strict-mode schedule" feature. When billing lands,
+  // this gets set by the auth/billing module; the rest of the codebase
+  // already reads it via storage.getSettings().
+  isPaid: false,
   // HH:MM (local) the auto-summary alarm fires at if the user hasn't
   // manually clicked "Summarize my day" by then. Empty string means
   // "use the compile-time default" (AUTO_SUMMARY_DEFAULT_TIME).

@@ -1,4 +1,45 @@
 import { Storage } from "../lib/storage.js";
+import {
+  _computeNextTransition,
+  _currentStateFromSchedules,
+  getSchedules,
+} from "../lib/strict-schedule.js";
+
+// "Scheduled until 5:00 PM"-style indicator at the top of the popup.
+// Visible only when an enabled schedule is currently active AND there
+// IS an upcoming transition (i.e. the active window will end). Hides
+// itself otherwise — silence is the right default when nothing's on.
+async function renderScheduleIndicator(storage) {
+  const el = document.getElementById("scheduleIndicator");
+  const textEl = document.getElementById("scheduleIndicatorText");
+  if (!el || !textEl) return;
+  try {
+    const schedules = await getSchedules(storage);
+    const now = new Date();
+    const active = _currentStateFromSchedules(schedules, now);
+    if (!active) {
+      el.setAttribute("hidden", "");
+      return;
+    }
+    const next = _computeNextTransition(schedules, now);
+    if (!next) {
+      el.setAttribute("hidden", "");
+      return;
+    }
+    const until = new Date(next.at);
+    const hh = until.getHours();
+    const mm = until.getMinutes();
+    const period = hh >= 12 ? "PM" : "AM";
+    const h12 = hh % 12 === 0 ? 12 : hh % 12;
+    const mmText = mm === 0 ? "" : `:${String(mm).padStart(2, "0")}`;
+    textEl.textContent = `until ${h12}${mmText} ${period}`;
+    el.removeAttribute("hidden");
+  } catch {
+    // Indicator is decorative; failure to render must NOT block the
+    // rest of the popup.
+    el.setAttribute("hidden", "");
+  }
+}
 
 const STATES = [
   "result",
@@ -55,6 +96,11 @@ async function activeTabId() {
 }
 
 async function render(storage) {
+  // Schedule indicator runs alongside the main state machine — it's
+  // a decoration on top, not part of the state switch — so we fire
+  // it (best-effort) before the early-returns below.
+  renderScheduleIndicator(storage).catch(() => {});
+
   const enabled = await storage.isEnabled();
   document.getElementById("enabled").checked = enabled;
 

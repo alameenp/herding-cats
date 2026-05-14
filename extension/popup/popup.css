@@ -173,3 +173,35 @@ footer.links {
   cursor: pointer;
 }
 .link:hover { color: var(--brand-text); background: var(--brand-surface); }
+
+/* ---------------------------------------------------------------------------
+ * Scheduled-strict-mode indicator. A small pill + "until 5 PM" hint
+ * directly under the header bar. Hidden by default; popup.js
+ * renderScheduleIndicator() reveals it when an enabled schedule is
+ * currently active.
+ * ------------------------------------------------------------------------ */
+
+.schedule-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--brand-surface);
+  border-bottom: 1px solid var(--brand-border);
+  font-size: 11px;
+}
+.schedule-indicator[hidden] { display: none; }
+
+.schedule-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  background: var(--brand-accent);
+  color: var(--brand-bg);
+  border-radius: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.schedule-until {
+  color: var(--brand-text-muted);
+}
