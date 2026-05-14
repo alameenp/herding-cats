@@ -66,13 +66,18 @@ def test_render_prompt_substitutes_all_template_vars(loaded_classifier):
         url="https://example.com",
         page_title="My Page",
         goals=["finish midterm", "write thesis"],
+        # personal_context is still part of the helper signature for
+        # back-compat with the v3 prompt path, but the v5 prompt loaded
+        # by this fixture has no $personal_context slot — the value is
+        # accepted and silently dropped. The assertion below is the
+        # one slot v5 dropped relative to v3; everything else still
+        # substitutes.
         personal_context="some history",
     )
     assert "https://example.com" in rendered
     assert "My Page" in rendered
     assert "finish midterm" in rendered
     assert "write thesis" in rendered
-    assert "some history" in rendered
 
 
 def test_render_prompt_formats_goals_as_bullets(loaded_classifier):
