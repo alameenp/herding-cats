@@ -28,6 +28,24 @@ export const MAX_ENTRIES = 5000;
 // power-user wants more.
 export const DEFAULT_AI_QUOTA_PER_DAY = 5;
 
+// Common English-suffix group the highlighter regex appends to every
+// stem alternative — covers plural, past tense, gerund, agentive, and
+// possessive forms. Non-capturing so a match still exposes the stem
+// as group 1; `\b` then closes the word boundary.
+//
+// Catches: LUT → LUTs; filter → filters / filtered / filtering /
+// filterer / filterers / filter's. Will also match overshoots like
+// fit → fitter (acceptable — tooltip shows the "fit" definition,
+// which reads fine in context).
+export const SUFFIX_GROUP = "(?:s|es|ed|ing|er|ers|'s)?";
+
+// Hard ceiling on how many distinct variants the highlighter regex
+// will hold. A user with thousands of entries each with several
+// synonyms could otherwise build a regex large enough to slow
+// compilation; 5000 keeps the alternation linear and the source
+// under ~80 KB.
+export const MAX_MATCHER_VARIANTS = 5000;
+
 // Local-time YYYY-MM-DD. Mirror of lib/focus-tracker.todayKey — copied
 // rather than imported so this module has no inter-feature deps.
 function _todayKey(timestamp) {
@@ -229,4 +247,96 @@ function _maybeEvictLRU(all, cap) {
     delete all[sorted[i][0]];
   }
   return all;
+}
+
+
+// ---------------------------------------------------------------------- //
+// Inline-highlighter matcher                                             //
+//                                                                        //
+// Builds the regex + canonical-lookup map the content script uses to    //
+// wrap glossary terms (and their synonyms / morphological variants) on  //
+// arbitrary host pages. Pure — no DOM or chrome.* deps, fully testable. //
+//                                                                        //
+// The CONTENT SCRIPT (extension/content/glossary_popup.js) carries an   //
+// inline copy of this function because MV3 content scripts can't        //
+// statically import ES modules. Tests cover this lib copy; if you edit  //
+// either, edit BOTH so they stay in sync.                                //
+// ---------------------------------------------------------------------- //
+
+// Returns { regex, lookup, variantCount } or null when there's nothing
+// matchable. `regex` is a `gi`-flagged JS regex with capture group 1
+// equal to the lowercased stem (without the suffix); the full match
+// `m[0]` includes the optional suffix and is what the highlighter
+// uses as the visible text. `lookup` is a Map from lowercased variant
+// to lowercased canonical entry.term — caller looks up `m[1].toLowerCase()`
+// in this map to find the saved entry.
+//
+// Canonicals win over synonyms: if entry A's term collides with
+// entry B's synonym on the same string, the lookup resolves to A.
+// Iteration order: pass-1 adds canonicals, pass-2 adds synonyms only
+// when the variant isn't already claimed.
+//
+// Variant count is capped at MAX_MATCHER_VARIANTS — over the cap, the
+// remainder is silently dropped.
+export function buildMatcher(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return null;
+
+  const lookup = new Map();
+  let stop = false;
+
+  // Pass 1 — canonical terms map to themselves.
+  for (const e of entries) {
+    if (stop) break;
+    if (!e || typeof e.term !== "string") continue;
+    const t = e.term.trim().toLowerCase();
+    if (!t) continue;
+    if (lookup.size >= MAX_MATCHER_VARIANTS) {
+      stop = true;
+      break;
+    }
+    // Don't overwrite an existing canonical (first one wins on
+    // duplicate term keys, which shouldn't happen at the storage
+    // layer but is defensive).
+    if (!lookup.has(t)) lookup.set(t, t);
+  }
+
+  // Pass 2 — synonyms map to their owning entry's canonical term,
+  // but only when the variant isn't already a canonical.
+  for (const e of entries) {
+    if (stop) break;
+    if (!e || typeof e.term !== "string") continue;
+    const canonical = e.term.trim().toLowerCase();
+    if (!canonical) continue;
+    const syns = Array.isArray(e.synonyms) ? e.synonyms : [];
+    for (const s of syns) {
+      if (typeof s !== "string") continue;
+      const v = s.trim().toLowerCase();
+      if (!v) continue;
+      if (lookup.has(v)) continue; // canonical (or earlier synonym) wins
+      if (lookup.size >= MAX_MATCHER_VARIANTS) {
+        stop = true;
+        break;
+      }
+      lookup.set(v, canonical);
+    }
+  }
+
+  if (lookup.size === 0) return null;
+
+  // Sort longest-first so "FIR filter" wins over "FIR" when both are
+  // present — JS regex alternation tries left-to-right and we want
+  // the most specific (longest) match.
+  const variants = Array.from(lookup.keys()).sort(
+    (a, b) => b.length - a.length,
+  );
+  const escaped = variants.map((v) =>
+    v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+  );
+  // \b on both sides keeps "FIR" from matching inside "FIRMWARE".
+  const pattern = `\\b(${escaped.join("|")})${SUFFIX_GROUP}\\b`;
+  return {
+    regex: new RegExp(pattern, "gi"),
+    lookup,
+    variantCount: lookup.size,
+  };
 }
