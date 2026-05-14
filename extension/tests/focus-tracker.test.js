@@ -214,7 +214,7 @@ describe("day rollover", () => {
   });
 });
 
-describe("threshold-crossing notifications", () => {
+describe("threshold-crossing notifications (total-productive basis)", () => {
   let storage;
   beforeEach(() => {
     _resetForTests();
@@ -224,14 +224,21 @@ describe("threshold-crossing notifications", () => {
     _resetForTests();
   });
 
+  // Convenience constructor: the new celebration / break logic threshold-
+  // checks against TOTAL daily productive minutes (the time_log productive
+  // bucket), not per-goal minutes. Tests express crossings in those terms.
+  const crossing = (beforeT, afterT, dateKey = "2026-05-10") => ({
+    beforeTotalProductive: beforeT,
+    afterTotalProductive: afterT,
+    dateKey,
+  });
+
   it("first crossing of celebration threshold fires once; second crossing same day does not", async () => {
     const notifications = fakeNotifications();
-    const args = {
-      goal: "Finish midterm",
-      before: FOCUS_CELEBRATION_THRESHOLD_MIN - 5,
-      after: FOCUS_CELEBRATION_THRESHOLD_MIN + 5,
-      dateKey: "2026-05-10",
-    };
+    const args = crossing(
+      FOCUS_CELEBRATION_THRESHOLD_MIN - 5,
+      FOCUS_CELEBRATION_THRESHOLD_MIN + 5,
+    );
 
     expect(await maybeFireCelebration(storage, args, { notifications })).toBe(true);
     expect(notifications.create).toHaveBeenCalledTimes(1);
@@ -240,20 +247,20 @@ describe("threshold-crossing notifications", () => {
     expect(await maybeFireCelebration(storage, args, { notifications })).toBe(false);
     expect(notifications.create).toHaveBeenCalledTimes(1);
 
-    // Storage records the dedupe under notification_log_<date>.
+    // Dedupe lives under notification_log_<date>.celebration_total (NOT
+    // suffixed by a goalHash anymore — see the focus-tracker module docs
+    // for the migration rationale).
     const log = await storage.get(notificationLogKey("2026-05-10"));
-    expect(log[`celebration_${goalHash("Finish midterm")}`]).toBe(true);
+    expect(log.celebration_total).toBe(true);
   });
 
   it("does not fire if the threshold wasn't actually crossed", async () => {
     const notifications = fakeNotifications();
     // before and after both already past the threshold — no crossing.
-    const args = {
-      goal: "Finish midterm",
-      before: FOCUS_CELEBRATION_THRESHOLD_MIN + 1,
-      after: FOCUS_CELEBRATION_THRESHOLD_MIN + 5,
-      dateKey: "2026-05-10",
-    };
+    const args = crossing(
+      FOCUS_CELEBRATION_THRESHOLD_MIN + 1,
+      FOCUS_CELEBRATION_THRESHOLD_MIN + 5,
+    );
     expect(await maybeFireCelebration(storage, args, { notifications })).toBe(false);
     expect(notifications.create).not.toHaveBeenCalled();
   });
@@ -263,28 +270,147 @@ describe("threshold-crossing notifications", () => {
     // Celebrate first.
     await maybeFireCelebration(
       storage,
-      {
-        goal: "Finish midterm",
-        before: 0,
-        after: FOCUS_CELEBRATION_THRESHOLD_MIN,
-        dateKey: "2026-05-10",
-      },
+      crossing(0, FOCUS_CELEBRATION_THRESHOLD_MIN),
       { notifications },
     );
     expect(notifications.create).toHaveBeenCalledTimes(1);
 
-    // Hours later, cross the break threshold. Different storage key, so it fires.
+    // Hours later, cross the break threshold. Different dedupe key
+    // (`break_total` vs `celebration_total`), so it fires.
     const fired = await maybeFireBreakSuggestion(
       storage,
-      {
-        goal: "Finish midterm",
-        before: FOCUS_BREAK_SUGGESTION_MIN - 5,
-        after: FOCUS_BREAK_SUGGESTION_MIN + 5,
-        dateKey: "2026-05-10",
-      },
+      crossing(
+        FOCUS_BREAK_SUGGESTION_MIN - 5,
+        FOCUS_BREAK_SUGGESTION_MIN + 5,
+      ),
       { notifications },
     );
     expect(fired).toBe(true);
     expect(notifications.create).toHaveBeenCalledTimes(2);
+  });
+
+  // -------------------------------------------------------------------
+  // New cases pinning the total-vs-per-goal semantics. These are the
+  // scenarios the old per-goal logic missed entirely — the whole reason
+  // for the refactor.
+  // -------------------------------------------------------------------
+
+  it("aggregates across multiple goals — 10 + 10 + 8 = 28 fires once", async () => {
+    const notifications = fakeNotifications();
+    // Three productive sessions on three different goals, none of which
+    // would individually cross the per-goal threshold. After the third,
+    // the running productive total is 28 — celebration fires.
+    expect(
+      await maybeFireCelebration(storage, crossing(0, 10), { notifications }),
+    ).toBe(false);
+    expect(
+      await maybeFireCelebration(storage, crossing(10, 20), { notifications }),
+    ).toBe(false);
+    expect(
+      await maybeFireCelebration(storage, crossing(20, 28), { notifications }),
+    ).toBe(true);
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("only PRODUCTIVE minutes contribute — NEUTRAL time between productives is ignored", async () => {
+    const notifications = fakeNotifications();
+    // 10 productive → +20 neutral interleaved → 10 more productive.
+    // The neutral minutes never move the productive bucket, so by the
+    // second productive crossing the total is 20 (below threshold).
+    expect(
+      await maybeFireCelebration(storage, crossing(0, 10), { notifications }),
+    ).toBe(false);
+    expect(
+      await maybeFireCelebration(storage, crossing(10, 20), { notifications }),
+    ).toBe(false);
+    expect(notifications.create).not.toHaveBeenCalled();
+
+    // Another 6 productive lands us at 26 — now we cross.
+    expect(
+      await maybeFireCelebration(storage, crossing(20, 26), { notifications }),
+    ).toBe(true);
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("fires at most once per day even when productive minutes keep climbing", async () => {
+    const notifications = fakeNotifications();
+    // Cross at 25.
+    expect(
+      await maybeFireCelebration(
+        storage,
+        crossing(20, FOCUS_CELEBRATION_THRESHOLD_MIN),
+        { notifications },
+      ),
+    ).toBe(true);
+    // 25 → 50, 50 → 75, 75 → 100. None re-fire.
+    for (const [b, a] of [[25, 50], [50, 75], [75, 100]]) {
+      expect(
+        await maybeFireCelebration(storage, crossing(b, a), { notifications }),
+      ).toBe(false);
+    }
+    expect(notifications.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new dateKey clears the dedupe — yesterday's flag does not block today", async () => {
+    const notifications = fakeNotifications();
+    // Yesterday: fire.
+    expect(
+      await maybeFireCelebration(
+        storage,
+        crossing(0, FOCUS_CELEBRATION_THRESHOLD_MIN, "2026-05-09"),
+        { notifications },
+      ),
+    ).toBe(true);
+    // Today: same crossing, different dateKey → fires again.
+    expect(
+      await maybeFireCelebration(
+        storage,
+        crossing(0, FOCUS_CELEBRATION_THRESHOLD_MIN, "2026-05-10"),
+        { notifications },
+      ),
+    ).toBe(true);
+    expect(notifications.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("notification message reads 'productive work today', not a specific goal", async () => {
+    const notifications = fakeNotifications();
+    await maybeFireCelebration(
+      storage,
+      crossing(0, FOCUS_CELEBRATION_THRESHOLD_MIN),
+      { notifications },
+    );
+    const [, opts] = notifications.create.mock.calls[0];
+    expect(opts.message).toMatch(/productive work today/i);
+    expect(opts.message).toContain(String(FOCUS_CELEBRATION_THRESHOLD_MIN));
+    // Old copy named a specific goal; the new copy must not.
+    expect(opts.message).not.toMatch(/focused on "/);
+  });
+
+  it("notification id is per-day, not per-goal — chrome dedupes correctly across goals", async () => {
+    const notifications = fakeNotifications();
+    await maybeFireCelebration(
+      storage,
+      crossing(0, FOCUS_CELEBRATION_THRESHOLD_MIN),
+      { notifications },
+    );
+    const [id] = notifications.create.mock.calls[0];
+    expect(id).toBe("celebration-total-2026-05-10");
+  });
+
+  it("break suggestion threshold-crosses on totals too", async () => {
+    const notifications = fakeNotifications();
+    expect(
+      await maybeFireBreakSuggestion(
+        storage,
+        crossing(
+          FOCUS_BREAK_SUGGESTION_MIN - 1,
+          FOCUS_BREAK_SUGGESTION_MIN,
+        ),
+        { notifications },
+      ),
+    ).toBe(true);
+    // Dedupe under `break_total`, not `break_<goalHash>`.
+    const log = await storage.get(notificationLogKey("2026-05-10"));
+    expect(log.break_total).toBe(true);
   });
 });

@@ -56,7 +56,9 @@ export const THROTTLE_WINDOW_MS = 30_000;
 // long after the most recent fire before running handleTabUpdate; if
 // another onUpdated for the same tab arrives within the window, the
 // timer resets so only the final state is classified.
-export const TAB_UPDATE_DEBOUNCE_MS = 3_000;
+// Previously 3_000; tightened to 1_500 for demo responsiveness — still
+// inside the safe band for SPA debouncing.
+export const TAB_UPDATE_DEBOUNCE_MS = 1_500;
 
 // Threshold (seconds) before chrome.idle reports the user as idle.
 // Used both as the queryState window and the setDetectionInterval.
@@ -113,7 +115,9 @@ export const CLASSIFICATION_CACHE_TTL_MS = 30 * 60 * 1000;
 // notification firing. The window gives the user a chance to leave the
 // page on their own — many drift moments are quick "oh shoot, wrong tab"
 // corrections that don't need a nudge.
-export const NUDGE_DELAY_MS = 5_000;
+// Previously 5_000; tightened to 2_000 for demo responsiveness — users
+// still get a grace window to course-correct on their own.
+export const NUDGE_DELAY_MS = 2_000;
 
 // Per-domain rate limit on nudges. One nudge per domain per hour stops
 // the extension from chiming every time the user re-opens Twitter.

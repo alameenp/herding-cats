@@ -17,13 +17,15 @@
 //
 //   focus_log_2026-05-10        →  { "Finish ARIMA midterm": 27.4, ... }
 //   time_log_2026-05-10         →  { productive: 27.4, neutral: 8, unproductive: 12, essential: 4 }
-//   notification_log_2026-05-10 →  { celebration_<goalHash>: true, break_<goalHash>: true }
+//   notification_log_2026-05-10 →  { celebration_total: true, break_total: true }
 //
-// `focus_log_<date>` is per-goal PRODUCTIVE minutes only — drives the
-// celebration / break thresholds. `time_log_<date>` is per-category
-// minutes for ALL classifications and powers the dashboard pie + bar
-// charts. Both are accumulated by endSession off the same timer so they
-// can never disagree on total tracked minutes.
+// `focus_log_<date>` is per-goal PRODUCTIVE minutes — still kept for the
+// dashboard's per-goal stats. `time_log_<date>` is per-category minutes
+// for ALL classifications and is the source of truth for the
+// celebration + break thresholds, which fire on TOTAL daily productive
+// minutes (not per-goal). Old per-goal dedupe keys (`celebration_<goalHash>`
+// / `break_<goalHash>`) from before the refactor become dead data; they
+// rotate out with their dateKey.
 //
 // Threshold-crossing detection lives at the call site (service_worker), but
 // the once-per-day dedupe helpers live here so the storage shape stays in
@@ -129,12 +131,27 @@ export function getActiveSession() {
   return _activeSession;
 }
 
-// End the active session. Returns metadata about what landed:
-//   { goal, minutes, before, after, dateKey } when credit-worthy
-//   { goal: null, minutes: 0 }              otherwise (no session, non-productive, no goal)
+// End the active session. Returns metadata the caller needs to decide
+// whether to fire threshold notifications:
 //
-// The threshold-crossing check belongs at the call site — endSession's job
-// is to accumulate, not to fire notifications.
+//   {
+//     goal,                     // matched_goal of the session, may be null
+//     minutes,                  // accrued seconds → minutes
+//     classification,           // verdict the session was ended at
+//     dateKey,                  // local-time date the session ended in
+//     before, after,            // PER-GOAL focus_log before/after — null
+//                                  when the session had no matched goal
+//     productiveTotalBefore,    // TIME_LOG productive-bucket before/after.
+//     productiveTotalAfter,        Always populated when the session was
+//                                  PRODUCTIVE — the celebration / break
+//                                  logic threshold-checks on these.
+//   }
+//
+// When called with no active session: `{ goal: null, minutes: 0 }`.
+//
+// Threshold-crossing notifications live at the call site (service_worker
+// hands these numbers to maybeFireCelebration / maybeFireBreakSuggestion).
+// endSession's job is to accumulate, not to fire.
 export async function endSession(storage, deps = {}) {
   const session = _activeSession;
   _activeSession = null;
@@ -143,20 +160,46 @@ export async function endSession(storage, deps = {}) {
   const now = (deps.now || Date.now)();
   const minutes = Math.max(0, (now - session.startedAt) / 60_000);
   const dateKey = todayKey(now);
+  const classification = session.classification;
 
-  // time_log_<date> tracks minutes per category for ALL classifications —
-  // powers the dashboard pie + bar charts. Even zero-minute sessions
-  // skip the write (no point persisting the same number).
+  // time_log_<date> tracks minutes per category for ALL classifications
+  // — powers the dashboard pie + bar charts AND drives the celebration
+  // / break thresholds (on the `productive` bucket). Capture the
+  // pre-write value of the productive bucket so the caller can detect
+  // the moment the daily total crosses the celebration threshold,
+  // regardless of how many goals contributed to it.
+  let productiveTotalBefore = 0;
+  let productiveTotalAfter = 0;
   if (minutes > 0) {
     const tKey = timeLogKey(dateKey);
     const tLog = (await storage.get(tKey)) || {};
-    const bucket = categoryForClassification(session.classification);
+    productiveTotalBefore = Number(tLog.productive || 0);
+    const bucket = categoryForClassification(classification);
     tLog[bucket] = Number(tLog[bucket] || 0) + minutes;
     await storage.set(tKey, tLog);
+    productiveTotalAfter = Number(tLog.productive || 0);
+  } else {
+    // Zero-minute sessions: still surface the current productive total
+    // so the caller can no-op on the threshold check uniformly.
+    const tLog = (await storage.get(timeLogKey(dateKey))) || {};
+    productiveTotalBefore = Number(tLog.productive || 0);
+    productiveTotalAfter = productiveTotalBefore;
   }
 
-  if (session.classification !== "PRODUCTIVE" || !session.matchedGoal) {
-    return { goal: null, minutes: 0 };
+  if (classification !== "PRODUCTIVE" || !session.matchedGoal) {
+    // No goal credited — preserve the legacy contract `minutes: 0` so
+    // existing call sites that key off `if (!ended.goal) ...` continue
+    // to work. New fields are additive.
+    return {
+      goal: null,
+      minutes: 0,
+      classification,
+      dateKey,
+      before: null,
+      after: null,
+      productiveTotalBefore,
+      productiveTotalAfter,
+    };
   }
 
   const key = focusLogKey(dateKey);
@@ -165,7 +208,16 @@ export async function endSession(storage, deps = {}) {
   const after = before + minutes;
   log[session.matchedGoal] = after;
   await storage.set(key, log);
-  return { goal: session.matchedGoal, minutes, before, after, dateKey };
+  return {
+    goal: session.matchedGoal,
+    minutes,
+    classification,
+    dateKey,
+    before,
+    after,
+    productiveTotalBefore,
+    productiveTotalAfter,
+  };
 }
 
 export async function getTodaysFocus(storage, deps = {}) {
@@ -177,34 +229,45 @@ export async function getTodaysFocus(storage, deps = {}) {
 // Once-per-day dedupe + notification firing
 // ---------------------------------------------------------------------------
 
-async function _alreadyFired(storage, dateKey, kind, goal) {
+// Dedupe is per-day, per-kind (celebration / break) — and since the
+// new threshold logic runs on TOTAL daily PRODUCTIVE minutes rather
+// than per-goal, the flag name has no goal component. One celebration
+// per day, period.
+async function _alreadyFired(storage, dateKey, kind) {
   const log = (await storage.get(notificationLogKey(dateKey))) || {};
-  return Boolean(log[`${kind}_${goalHash(goal)}`]);
+  return Boolean(log[`${kind}_total`]);
 }
 
-async function _markFired(storage, dateKey, kind, goal) {
+async function _markFired(storage, dateKey, kind) {
   const key = notificationLogKey(dateKey);
   const log = (await storage.get(key)) || {};
-  log[`${kind}_${goalHash(goal)}`] = true;
+  log[`${kind}_total`] = true;
   await storage.set(key, log);
 }
 
-// Fires the celebration notification if (a) the after-minutes crossed
-// FOCUS_CELEBRATION_THRESHOLD_MIN and (b) we haven't already celebrated
-// this goal today. Returns true iff the notification actually fired.
+// Fires the celebration notification when TOTAL daily productive
+// minutes crosses FOCUS_CELEBRATION_THRESHOLD_MIN. Threshold-crossing
+// is bidirectional: only the (before < T) && (after >= T) edge fires.
+// The dedupe flag is per-day (`celebration_total`), so once we've
+// celebrated today we don't celebrate again until tomorrow's dateKey.
+//
+// Critically, this no longer cares which goal moved the needle — users
+// hop between productive tasks throughout the day and the celebration
+// should reward cumulative focus, not single-task perseverance.
+//
+// Returns true iff the notification actually fired.
 export async function maybeFireCelebration(
   storage,
-  { goal, before, after, dateKey },
+  { beforeTotalProductive, afterTotalProductive, dateKey },
   deps = {},
 ) {
   if (
-    !goal ||
-    !(before < FOCUS_CELEBRATION_THRESHOLD_MIN &&
-      after >= FOCUS_CELEBRATION_THRESHOLD_MIN)
+    !(beforeTotalProductive < FOCUS_CELEBRATION_THRESHOLD_MIN &&
+      afterTotalProductive >= FOCUS_CELEBRATION_THRESHOLD_MIN)
   ) {
     return false;
   }
-  if (await _alreadyFired(storage, dateKey, "celebration", goal)) {
+  if (await _alreadyFired(storage, dateKey, "celebration")) {
     return false;
   }
 
@@ -217,35 +280,39 @@ export async function maybeFireCelebration(
 
   try {
     await notifications.create(
-      `celebration-${goalHash(goal)}-${dateKey}`,
+      `celebration-total-${dateKey}`,
       {
         type: "basic",
         iconUrl: runtime && runtime.getURL ? runtime.getURL(ICON_PATH) : ICON_PATH,
         title: NOTIFICATION_TITLE_CELEBRATE,
-        message: `${FOCUS_CELEBRATION_THRESHOLD_MIN} min focused on "${goal}". Keep going.`,
+        message: `${FOCUS_CELEBRATION_THRESHOLD_MIN} min of productive work today. Great rhythm — keep going.`,
         requireInteraction: false,
       },
     );
-    await _markFired(storage, dateKey, "celebration", goal);
+    await _markFired(storage, dateKey, "celebration");
     return true;
   } catch {
     return false;
   }
 }
 
+// Mirrors maybeFireCelebration but on FOCUS_BREAK_SUGGESTION_MIN, with
+// the rotating BREAK_SUGGESTIONS copy and the `break_total` dedupe
+// flag. Same total-PRODUCTIVE-minutes semantics — break suggestion
+// fires when cumulative productive time crosses the higher threshold,
+// regardless of how that time was distributed across goals.
 export async function maybeFireBreakSuggestion(
   storage,
-  { goal, before, after, dateKey },
+  { beforeTotalProductive, afterTotalProductive, dateKey },
   deps = {},
 ) {
   if (
-    !goal ||
-    !(before < FOCUS_BREAK_SUGGESTION_MIN &&
-      after >= FOCUS_BREAK_SUGGESTION_MIN)
+    !(beforeTotalProductive < FOCUS_BREAK_SUGGESTION_MIN &&
+      afterTotalProductive >= FOCUS_BREAK_SUGGESTION_MIN)
   ) {
     return false;
   }
-  if (await _alreadyFired(storage, dateKey, "break", goal)) {
+  if (await _alreadyFired(storage, dateKey, "break")) {
     return false;
   }
 
@@ -259,7 +326,7 @@ export async function maybeFireBreakSuggestion(
   const suggestion = pickBreakSuggestion(deps.date || new Date());
   try {
     await notifications.create(
-      `break-${goalHash(goal)}-${dateKey}`,
+      `break-total-${dateKey}`,
       {
         type: "basic",
         iconUrl: runtime && runtime.getURL ? runtime.getURL(ICON_PATH) : ICON_PATH,
@@ -268,7 +335,7 @@ export async function maybeFireBreakSuggestion(
         requireInteraction: false,
       },
     );
-    await _markFired(storage, dateKey, "break", goal);
+    await _markFired(storage, dateKey, "break");
     return true;
   } catch {
     return false;

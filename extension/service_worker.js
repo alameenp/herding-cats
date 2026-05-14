@@ -339,14 +339,42 @@ export async function maybeHandleStrictMode(
   return { handled: true, action: "redirect" };
 }
 
-// End the current focus session (if any) and fire the celebration / break
-// notifications if this end-of-session crossed the relevant threshold.
-// Exported so the test suite can drive it directly without a chrome.* env.
+// End the current focus session (if any) and fire the celebration /
+// break notifications when total daily PRODUCTIVE minutes crosses a
+// threshold. Exported so the test suite can drive it directly without
+// a chrome.* env.
+//
+// Threshold checks ONLY run when the just-ended session was PRODUCTIVE
+// — UNPRODUCTIVE / NEUTRAL / ESSENTIAL sessions don't add to the
+// productive total, so nothing could cross a threshold. Skipping the
+// call avoids a redundant pair of storage reads on those sessions.
+//
+// endSession returns { productiveTotalBefore, productiveTotalAfter,
+// classification, dateKey, ... }; we hand those directly to the
+// celebration / break-suggestion functions, which threshold-check on
+// the totals (not on per-goal minutes — see lib/focus-tracker.js docs).
 export async function endSessionAndCheckThresholds(storage, deps = {}) {
   const ended = await endSession(storage, deps);
-  if (!ended.goal) return ended;
-  await maybeFireCelebration(storage, ended, deps);
-  await maybeFireBreakSuggestion(storage, ended, deps);
+  // The threshold check only matters when the productive-total bucket
+  // actually moved. That excludes:
+  //   - sessions with no active session (productiveTotalBefore undefined)
+  //   - UNPRODUCTIVE / NEUTRAL / ESSENTIAL sessions (bucket unchanged)
+  //   - zero-duration sessions
+  // It INCLUDES PRODUCTIVE sessions without a matched_goal — those
+  // still credit minutes to the productive total even though `goal`
+  // comes back null. Gating on the total movement (not on `ended.goal`
+  // or `ended.minutes`) is what catches that case.
+  const before = ended.productiveTotalBefore;
+  const after = ended.productiveTotalAfter;
+  if (before == null || after == null || after <= before) return ended;
+
+  const args = {
+    beforeTotalProductive: before,
+    afterTotalProductive: after,
+    dateKey: ended.dateKey,
+  };
+  await maybeFireCelebration(storage, args, deps);
+  await maybeFireBreakSuggestion(storage, args, deps);
   return ended;
 }
 
