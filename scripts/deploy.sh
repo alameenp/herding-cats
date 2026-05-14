@@ -41,8 +41,8 @@ GEMINI_MODEL_PREDICT: ""
 # subsequent /predict call. Flip to "false" if Gemini's caches API
 # misbehaves; the provider transparently falls back to inline prompts.
 GEMINI_USE_CONTEXT_CACHING: "true"
-PROMPT_VERSION: v5
-PROMPT_PATH: prompts/classify_v5.txt
+PROMPT_VERSION: v3
+PROMPT_PATH: prompts/classify_v3_with_nudge.txt
 RATE_LIMIT: 60/minute
 DAILY_QUOTA_PER_IP: "50"
 DAILY_LLM_BUDGET_USD: "5.0"

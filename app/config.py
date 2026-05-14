@@ -32,14 +32,16 @@ class Settings(BaseSettings):
     # harness uses its own experiment (focuslens_eval) so they stay separate.
     MLFLOW_EXPERIMENT_NAME: str = "focuslens_classify"
     MODEL_NAME: str = "llama3.2:3b"
-    # v5 = v3_with_nudge fork + three heuristic rule blocks (SOCIAL MEDIA,
-    # SKILL-BUILDING, LOGIN-PAGE) + four new few-shot examples + DESIGN
-    # NOTES prefix padding that lifts the static prefix above Gemini's
-    # 1,024-token context-caching threshold. v3 stays in the repo as a
-    # fallback (no heuristic rules, smaller prompt). v4 stayed in the
-    # repo as an audit-trail copy — see eval/RESULTS.md round 2 for why.
-    PROMPT_VERSION: str = "v5"
-    PROMPT_PATH: str = "prompts/classify_v5.txt"
+    # v3 = v2 + nudge generation in the same LLM call. v2 stays in the
+    # repo as a fallback (no nudge support, smaller prompt). v4 and v5
+    # are both HELD per eval/RESULTS.md rounds 2 and 3 — they regress
+    # the `goal_dependent` slice (the SKILL-BUILDING heuristic conflicts
+    # with the dataset's labelling philosophy). Both stay in the repo
+    # as audit-trail copies but neither is the production default; v5
+    # is ready to ship as v5.1 the moment the heuristic is tightened or
+    # the dataset is relabelled.
+    PROMPT_VERSION: str = "v3"
+    PROMPT_PATH: str = "prompts/classify_v3_with_nudge.txt"
 
     CORS_ALLOWED_ORIGINS: list[str] = Field(
         default_factory=lambda: ["chrome-extension://*", "http://localhost:*"]
