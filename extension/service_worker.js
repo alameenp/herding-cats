@@ -13,6 +13,7 @@ import {
   BADGE_COLOR_NEEDS_GOAL,
   BADGE_TEXT_NEEDS_GOAL,
   HOST_DENYLIST,
+  PAGE_TITLE_MAX_CHARS,
   RECENT_EVENTS_FOR_REQUEST,
   SCHEME_DENYLIST,
   TAB_UPDATE_DEBOUNCE_MS,
@@ -31,7 +32,7 @@ import {
 import { setupIdleListener } from "./lib/idle.js";
 import { fireNudge, handleNudgeButtonClick } from "./lib/nudge.js";
 import { Storage } from "./lib/storage.js";
-import { canonicalizeUrl } from "./lib/url-canonical.js";
+import { canonicalizeUrl, trimForLLM } from "./lib/url-canonical.js";
 
 const DAILY_SUMMARY_ALARM = "daily_summary";
 const LAST_SUMMARY_KEY = "last_summary";
@@ -80,10 +81,19 @@ export function recordClassification(tabId, url, recent, now) {
   recent.set(tabId, { url, ts: now });
 }
 
+// Build the /predict request body for a tab. Shrinks the URL via
+// trimForLLM and caps the title at PAGE_TITLE_MAX_CHARS — both
+// payload-side trims that don't affect anything the extension keeps in
+// chrome.storage.local. The full URL is preserved in tab.url (callers
+// log it via storage.addEvent), and the full title stays under
+// tab.title. Only what the backend sees is trimmed.
 export function buildRequestBody(tab, goals, recentEvents, userProfile) {
+  const fullTitle = tab.title || tab.url;
+  const trimmedTitle = fullTitle.slice(0, PAGE_TITLE_MAX_CHARS).trim();
+  const trimmedUrl = trimForLLM(tab.url);
   const body = {
-    url: tab.url,
-    page_title: tab.title || tab.url,
+    url: trimmedUrl,
+    page_title: trimmedTitle,
     goals,
     recent_events: (recentEvents || [])
       .slice(-RECENT_EVENTS_FOR_REQUEST)

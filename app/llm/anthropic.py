@@ -44,6 +44,7 @@ class AnthropicProvider:
         temperature: float = 0.2,
         max_tokens: Optional[int] = None,
         json_mode: bool = True,
+        prompt_prefix: Optional[str] = None,  # noqa: ARG002 — accepted for protocol compat; Anthropic provider doesn't use prompt caching here
     ) -> LLMResponse:
         start = time.perf_counter()
         msg = self._client.messages.create(

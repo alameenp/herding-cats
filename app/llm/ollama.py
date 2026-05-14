@@ -38,6 +38,7 @@ class OllamaProvider:
         temperature: float = 0.2,
         max_tokens: Optional[int] = None,
         json_mode: bool = True,
+        prompt_prefix: Optional[str] = None,  # noqa: ARG002 — accepted for protocol compat; Ollama has no remote prompt cache
     ) -> LLMResponse:
         options: dict = {"temperature": temperature}
         if max_tokens is not None:

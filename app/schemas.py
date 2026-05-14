@@ -43,7 +43,7 @@ class PredictRequest(BaseModel):
     )
     page_title: str = Field(
         ...,
-        max_length=500,
+        max_length=200,
         examples=["SARIMA Tutorial - YouTube"],
     )
     goals: Optional[list[str]] = Field(

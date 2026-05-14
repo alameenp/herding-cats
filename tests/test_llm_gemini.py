@@ -1,3 +1,4 @@
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -7,10 +8,14 @@ from app.llm.factory import get_provider
 from app.llm.gemini import GeminiProvider
 
 
-def _fake_response(text: str):
+def _fake_response(text: str, *, cached_content_token_count: int | None = None):
     resp = MagicMock()
     resp.text = text
-    resp.usage_metadata = MagicMock(prompt_token_count=12, candidates_token_count=24)
+    resp.usage_metadata = MagicMock(
+        prompt_token_count=12,
+        candidates_token_count=24,
+        cached_content_token_count=cached_content_token_count,
+    )
     return resp
 
 
@@ -30,7 +35,13 @@ def test_generate_returns_llm_response():
     assert resp.text == '{"hello":"world"}'
     assert resp.model == "gemini-test"
     assert resp.latency_ms >= 0
-    assert resp.usage == {"input_tokens": 12, "output_tokens": 24}
+    # cached_input_tokens is None for non-cached calls; the field is
+    # present because every Gemini response surfaces it, cached or not.
+    assert resp.usage == {
+        "input_tokens": 12,
+        "output_tokens": 24,
+        "cached_input_tokens": None,
+    }
 
 
 def test_generate_passes_temperature_and_max_tokens_and_json_mode():
@@ -166,3 +177,172 @@ def test_factory_returns_gemini_when_provider_is_gemini():
     ), patch("app.llm.gemini.genai.Client", return_value=MagicMock()):
         prov = get_provider()
     assert isinstance(prov, GeminiProvider)
+
+
+# ---------------------------------------------------------------------------
+# Context caching — the load-bearing /predict cost optimisation. The first
+# call into a fresh provider must create a cache, subsequent calls within
+# the TTL must reuse it, a TTL expiry must rebuild, and a cache-create
+# failure must fall back to inline prompts without dropping the request.
+# ---------------------------------------------------------------------------
+
+def _wire_gemini(api_key: str = "g-test", model: str = "gemini-2.5-flash"):
+    """Build a GeminiProvider against a fully-mocked SDK client and return
+    (provider, client). Helper to keep each test below tight.
+    """
+    fake_client = MagicMock()
+    fake_client.models.generate_content.return_value = _fake_response("ok")
+    fake_cache = MagicMock()
+    fake_cache.name = "cachedContents/abc123"
+    fake_client.caches.create.return_value = fake_cache
+    with patch("app.llm.gemini.genai.Client", return_value=fake_client):
+        prov = GeminiProvider(api_key=api_key, model=model)
+    return prov, fake_client
+
+
+def test_caching_creates_cache_on_first_call_with_prefix():
+    prov, client = _wire_gemini()
+    with patch("app.llm.gemini.settings.GEMINI_USE_CONTEXT_CACHING", True):
+        prov.generate("suffix text", prompt_prefix="STATIC PREFIX")
+    # Cache was created exactly once with the prefix as contents...
+    client.caches.create.assert_called_once()
+    create_kwargs = client.caches.create.call_args.kwargs
+    assert create_kwargs["model"] == "gemini-2.5-flash"
+    assert create_kwargs["config"]["contents"] == "STATIC PREFIX"
+    # ...and the generate_content call passed cached_content + the suffix only.
+    gc_kwargs = client.models.generate_content.call_args.kwargs
+    assert gc_kwargs["contents"] == "suffix text"
+    assert gc_kwargs["config"]["cached_content"] == "cachedContents/abc123"
+
+
+def test_caching_reuses_existing_cache_within_ttl():
+    prov, client = _wire_gemini()
+    with patch("app.llm.gemini.settings.GEMINI_USE_CONTEXT_CACHING", True):
+        prov.generate("first", prompt_prefix="STATIC PREFIX")
+        prov.generate("second", prompt_prefix="STATIC PREFIX")
+        prov.generate("third", prompt_prefix="STATIC PREFIX")
+    # All three generate calls landed; only one cache was created.
+    assert client.models.generate_content.call_count == 3
+    assert client.caches.create.call_count == 1
+
+
+def test_caching_rebuilds_when_ttl_expires():
+    prov, client = _wire_gemini()
+    # Drop the TTL to zero so the second call always falls through.
+    prov._CONTEXT_CACHE_TTL_S = 0.0
+    with patch("app.llm.gemini.settings.GEMINI_USE_CONTEXT_CACHING", True):
+        prov.generate("first", prompt_prefix="STATIC PREFIX")
+        # Advance monotonic time past the (zero) TTL — any sleep > 0
+        # makes this deterministic; 0.001 keeps the test fast.
+        time.sleep(0.001)
+        prov.generate("second", prompt_prefix="STATIC PREFIX")
+    assert client.caches.create.call_count == 2
+
+
+def test_caching_rebuilds_when_prefix_changes():
+    prov, client = _wire_gemini()
+    with patch("app.llm.gemini.settings.GEMINI_USE_CONTEXT_CACHING", True):
+        prov.generate("first", prompt_prefix="PREFIX ONE")
+        prov.generate("second", prompt_prefix="PREFIX TWO")
+    # Different prefixes → different cache fingerprints → two creates.
+    assert client.caches.create.call_count == 2
+
+
+def test_caching_falls_back_to_inline_on_create_failure():
+    prov, client = _wire_gemini()
+    client.caches.create.side_effect = RuntimeError("prefix too short")
+    with patch("app.llm.gemini.settings.GEMINI_USE_CONTEXT_CACHING", True):
+        prov.generate("suffix", prompt_prefix="STATIC PREFIX")
+    # When create raises, we MUST still issue the generate call, with
+    # the prefix concatenated back so the model sees the full prompt.
+    client.models.generate_content.assert_called_once()
+    gc_kwargs = client.models.generate_content.call_args.kwargs
+    assert gc_kwargs["contents"] == "STATIC PREFIXsuffix"
+    assert "cached_content" not in gc_kwargs["config"]
+
+
+def test_caching_disabled_via_kill_switch_skips_cache_entirely():
+    prov, client = _wire_gemini()
+    with patch("app.llm.gemini.settings.GEMINI_USE_CONTEXT_CACHING", False):
+        prov.generate("suffix", prompt_prefix="STATIC PREFIX")
+    client.caches.create.assert_not_called()
+    # When caching is off, we send the full concatenated prompt — the
+    # caller passes suffix-only to the provider, so the provider must
+    # restitch the prefix. (This mirrors the failure-fallback path.)
+    gc_kwargs = client.models.generate_content.call_args.kwargs
+    assert gc_kwargs["contents"] == "STATIC PREFIXsuffix"
+
+
+def test_caching_skipped_when_prefix_is_none():
+    prov, client = _wire_gemini()
+    with patch("app.llm.gemini.settings.GEMINI_USE_CONTEXT_CACHING", True):
+        prov.generate("just an inline prompt")
+    client.caches.create.assert_not_called()
+    gc_kwargs = client.models.generate_content.call_args.kwargs
+    assert gc_kwargs["contents"] == "just an inline prompt"
+    assert "cached_content" not in gc_kwargs["config"]
+
+
+def test_usage_surfaces_cached_input_tokens():
+    prov, client = _wire_gemini()
+    client.models.generate_content.return_value = _fake_response(
+        "ok", cached_content_token_count=1100
+    )
+    with patch("app.llm.gemini.settings.GEMINI_USE_CONTEXT_CACHING", True):
+        resp = prov.generate("suffix", prompt_prefix="STATIC PREFIX")
+    assert resp.usage is not None
+    assert resp.usage["cached_input_tokens"] == 1100
+    assert resp.usage["input_tokens"] == 12
+
+
+# ---------------------------------------------------------------------------
+# /predict-specific model override — Flash-Lite for classification, Flash
+# stays for /summary and /extract-goals.
+# ---------------------------------------------------------------------------
+
+def test_predict_flag_picks_up_predict_model_override():
+    with patch("app.llm.gemini.settings.GEMINI_API_KEY", "g-test"), patch(
+        "app.llm.gemini.settings.GEMINI_MODEL", "gemini-2.5-flash"
+    ), patch(
+        "app.llm.gemini.settings.GEMINI_MODEL_PREDICT", "gemini-2.5-flash-lite"
+    ), patch("app.llm.gemini.genai.Client", return_value=MagicMock()):
+        predict_prov = GeminiProvider(predict=True)
+        default_prov = GeminiProvider(predict=False)
+    # Classification path swaps in the cheaper model; summary/extract
+    # paths stay on the default.
+    assert predict_prov.model == "gemini-2.5-flash-lite"
+    assert default_prov.model == "gemini-2.5-flash"
+
+
+def test_predict_flag_no_override_falls_back_to_default_model():
+    with patch("app.llm.gemini.settings.GEMINI_API_KEY", "g-test"), patch(
+        "app.llm.gemini.settings.GEMINI_MODEL", "gemini-2.5-flash"
+    ), patch(
+        "app.llm.gemini.settings.GEMINI_MODEL_PREDICT", ""
+    ), patch("app.llm.gemini.genai.Client", return_value=MagicMock()):
+        prov = GeminiProvider(predict=True)
+    # Empty override = no swap. Production with eval gate #2 unresolved
+    # ships this way.
+    assert prov.model == "gemini-2.5-flash"
+
+
+def test_explicit_model_kwarg_wins_over_predict_override():
+    with patch("app.llm.gemini.settings.GEMINI_API_KEY", "g-test"), patch(
+        "app.llm.gemini.settings.GEMINI_MODEL_PREDICT", "gemini-2.5-flash-lite"
+    ), patch("app.llm.gemini.genai.Client", return_value=MagicMock()):
+        prov = GeminiProvider(predict=True, model="explicit-model")
+    # Tests inject `model=` directly and must not have the override
+    # silently steal it back.
+    assert prov.model == "explicit-model"
+
+
+def test_factory_predict_flag_threads_through_to_gemini():
+    with patch("app.llm.factory.settings.LLM_PROVIDER", "gemini"), patch(
+        "app.llm.gemini.settings.GEMINI_API_KEY", "g-test"
+    ), patch(
+        "app.llm.gemini.settings.GEMINI_MODEL", "gemini-2.5-flash"
+    ), patch(
+        "app.llm.gemini.settings.GEMINI_MODEL_PREDICT", "gemini-2.5-flash-lite"
+    ), patch("app.llm.gemini.genai.Client", return_value=MagicMock()):
+        prov = get_provider(predict=True)
+    assert prov.model == "gemini-2.5-flash-lite"

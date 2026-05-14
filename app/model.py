@@ -20,6 +20,15 @@ from app.memory.store import MemoryStore
 from app.schemas import RecentEvent, UserProfile
 from app.utils.url import domain_of
 
+# Sentinel that marks the boundary between the static (cacheable) prefix
+# and the per-request variable suffix in the v5+ prompt. v3-and-earlier
+# prompts don't contain it, which is fine — the classifier transparently
+# falls back to sending the full prompt inline when the sentinel is
+# absent. KEEP THIS STRING IN SYNC with the literal in prompts/classify_v5.txt;
+# we anchor on the exact text rather than a regex so a typo in the prompt
+# can't silently leak the goal list into the cached prefix.
+_PROMPT_PREFIX_SENTINEL = "The user's goals for today:"
+
 # Defaults for the prompt's $user_name / $tone slots when the request
 # omits a UserProfile. Keeps unauthenticated extension calls working.
 _DEFAULT_USER_NAME = "you"
@@ -94,12 +103,31 @@ class FocusLensClassifier:
         self.template: Optional[Template] = None
         self.llm: Optional[LLMProvider] = None
         self.memory: Optional[MemoryStore] = None
+        # Cached static prefix for context caching. Populated from the
+        # raw prompt text at load() time when the sentinel is present.
+        # None means the active prompt has no cacheable split — the
+        # classifier sends the rendered prompt inline as before.
+        self._prompt_prefix: Optional[str] = None
 
     def load(self) -> None:
         mlflow_logger.configure()
         with open(self.prompt_path, "r") as f:
-            self.template = Template(f.read())
-        self.llm = get_provider()
+            raw_prompt = f.read()
+        self.template = Template(raw_prompt)
+        # Split on the sentinel literal (see top of file). The prefix is
+        # everything BEFORE the sentinel; the sentinel itself stays on
+        # the suffix side so the rendered template still produces a
+        # well-formed prompt regardless of whether caching is active.
+        # When the sentinel isn't found (v3 / v4 prompts), leave the
+        # prefix as None and the classifier path naturally falls back
+        # to inline prompts.
+        idx = raw_prompt.find(_PROMPT_PREFIX_SENTINEL)
+        if idx > 0:
+            self._prompt_prefix = raw_prompt[:idx]
+        # `predict=True` activates the /predict-specific Gemini model
+        # override (settings.GEMINI_MODEL_PREDICT) when one is set. Other
+        # providers ignore the flag.
+        self.llm = get_provider(predict=True)
         if settings.MEMORY_ENABLE:
             try:
                 from app.memory.store import ChromaMemoryStore
@@ -205,13 +233,33 @@ class FocusLensClassifier:
     def _call_llm(self, prompt: str) -> tuple[str, float]:
         """Run one LLM round-trip. Returns (raw_text, latency_ms).
 
-        A failure here is an availability problem — propagate as
-        LLMUnavailable so /predict can return 503. Parse failures are a
-        different concern, handled in `_parse_result`.
+        When the active prompt has a cacheable prefix (set in load()),
+        pass it as `prompt_prefix` and strip it from the body of
+        `prompt` so the provider can route the suffix through Gemini's
+        cached_content path. Providers that don't support caching
+        ignore the kwarg, but we still want to send them the complete
+        prompt — so the inline `prompt` we hand them always carries the
+        suffix-only when caching is in play and the full prompt
+        otherwise.
         """
+        prefix = self._prompt_prefix
+        if prefix and prompt.startswith(prefix):
+            suffix = prompt[len(prefix):]
+        else:
+            # Either no cacheable prefix is configured, or the rendered
+            # prompt drifted from the prefix we captured at load (e.g. a
+            # hot-reload swapped the prompt under us). Fall back to the
+            # inline path; this is purely an optimisation toggle.
+            prefix = None
+            suffix = prompt
+
         start = time.perf_counter()
         try:
-            raw = self.llm.generate(prompt, temperature=settings.LLM_TEMPERATURE).text
+            raw = self.llm.generate(
+                suffix,
+                temperature=settings.LLM_TEMPERATURE,
+                prompt_prefix=prefix,
+            ).text
         except Exception as e:
             log.warning(
                 "llm_generate_failed dep=llm op=generate exc=%s",

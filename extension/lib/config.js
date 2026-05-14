@@ -159,6 +159,23 @@ export const URL_CANONICAL_TRACKING_PARAMS = [
   "ref", "ref_src", "ref_url", "source",
 ];
 
+// Query params kept in the URL when it is shrunk for the LLM payload
+// (see trimForLLM in lib/url-canonical.js). This is a tighter list than
+// the canonicalisation pass above: it's an allowlist, not a denylist,
+// because the LLM doesn't need most of what canonicalize keeps. `q`
+// covers Google/Bing/DuckDuckGo searches; `v` covers YouTube videos;
+// `id`, `page`, `keywords`, `search` cover the other common cases.
+export const URL_LLM_ALLOWED_PARAMS = [
+  "q", "v", "id", "page", "keywords", "search",
+];
+
+// Cap on page_title sent to the backend. The full title is preserved
+// locally in chrome.storage.local for event-log purposes; this is only
+// the payload trim. 80 chars covers every real-world page title we've
+// seen — beyond that is auto-appended site name / breadcrumb tail
+// the model doesn't need.
+export const PAGE_TITLE_MAX_CHARS = 80;
+
 // ---------------------------------------------------------------------------
 // Daily summary
 // ---------------------------------------------------------------------------
