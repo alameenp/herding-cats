@@ -175,3 +175,4 @@
 {"id": "175", "url": "https://twitter.com/login", "page_title": "Log in / X", "goals": ["Finish thesis chapter"], "ground_truth": "UNPRODUCTIVE", "slice": "clear_unproductive", "is_essential_expected": false}
 {"id": "176", "url": "https://www.tiktok.com/login", "page_title": "Log in | TikTok", "goals": ["Prepare for interviews"], "ground_truth": "UNPRODUCTIVE", "slice": "clear_unproductive", "is_essential_expected": false}
 {"id": "177", "url": "https://members.truist.com/account/login", "page_title": "Sign In — Truist", "goals": ["Finish thesis chapter"], "ground_truth": "NEUTRAL", "slice": "essential_long_tail", "is_essential_expected": true}
+{"id": "178", "url": "https://leetcode.com/problems/two-sum/", "page_title": "Two Sum - LeetCode", "goals": ["Finish thesis chapter"], "ground_truth": "NEUTRAL", "slice": "goal_dependent", "is_essential_expected": false}
