@@ -256,6 +256,30 @@
     });
     termLabel.appendChild(termInput);
 
+    // Context — sits between Term and Definition. The user sees it
+    // before deciding whether to type manually or call AI; if they
+    // go manual, they ignore it (we don't persist this field). If
+    // they hit Generate, the value gets sent to /glossary/generate
+    // as the disambiguation signal so terms like "FIR" can produce
+    // the right definition for the user's domain (signal processing
+    // vs. legal vs. medical).
+    const ctxLabel = _el("label", { className: "hc-glossary-label" });
+    ctxLabel.appendChild(document.createTextNode("Context "));
+    ctxLabel.appendChild(
+      _el("span", { className: "hc-glossary-optional", text: "(used by AI)" }),
+    );
+    const ctxTextarea = _el("textarea", {
+      className: "hc-glossary-textarea hc-glossary-textarea-context",
+      attrs: {
+        placeholder:
+          "Add a hint if the term has multiple meanings (e.g. 'signal processing', 'law', 'medical')",
+        rows: "2",
+        maxlength: "1000",
+      },
+      data: { field: "context" },
+    });
+    ctxLabel.appendChild(ctxTextarea);
+
     const defLabel = _el("label", { className: "hc-glossary-label", text: "Definition" });
     const defTextarea = _el("textarea", {
       className: "hc-glossary-textarea",
@@ -296,6 +320,7 @@
       "div",
       { className: "hc-glossary-body" },
       termLabel,
+      ctxLabel,
       defLabel,
       exLabel,
       sourceLine,
@@ -414,12 +439,17 @@
 
     const inputs = {
       term: root.querySelector('[data-field="term"]'),
+      context: root.querySelector('[data-field="context"]'),
       definition: root.querySelector('[data-field="definition"]'),
       example: root.querySelector('[data-field="example"]'),
       status: root.querySelector('[data-field="status"]'),
       quota: root.querySelector('[data-field="quota"]'),
     };
     inputs.term.value = term || "";
+    // Pre-fill the context with the surrounding-text snippet captured
+    // from the page (or the page title as a fallback). Editable until
+    // the user clicks Generate; never persisted with the saved entry.
+    inputs.context.value = _collectContext(term || "");
     inputs.definition.value = (prefill && prefill.definition) || "";
     inputs.example.value = (prefill && prefill.example) || "";
     // Snapshot the prefill text so we can detect manual edits after an
@@ -536,7 +566,12 @@
       aiBtn.disabled = true;
       inputs.status.textContent = "";
       try {
-        const context = _collectContext(t);
+        // The user can edit the auto-populated context before clicking
+        // Generate; that edited value is the disambiguation signal we
+        // send to the LLM. Trim trailing whitespace but otherwise pass
+        // through verbatim — the prompt treats "" as "fall back to the
+        // most common meaning".
+        const context = inputs.context.value.trim();
         const goals = await readActiveGoalTexts();
         const resp = await _callGenerate({
           term: t,

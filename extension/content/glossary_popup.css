@@ -138,6 +138,16 @@ hc-term {
   max-height: 240px;
   line-height: 1.45;
 }
+/* Context field is a smaller, denser textarea — 2 rows by default
+ * so it doesn't dominate the popup, but `resize: vertical` lets the
+ * user drag it taller when they're typing a longer disambiguation
+ * hint. Inherits everything else from .hc-glossary-textarea. */
+.hc-glossary-textarea-context {
+  min-height: 38px;
+  max-height: 160px;
+  font-size: 12px;
+  line-height: 1.4;
+}
 .hc-glossary-input:focus,
 .hc-glossary-textarea:focus {
   outline: 2px solid var(--hc-glossary-primary);

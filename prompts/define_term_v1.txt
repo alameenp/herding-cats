@@ -13,10 +13,10 @@ Constraints on the definition:
 - If the term genuinely cannot be defined from CONTEXT (e.g. it's a
   proper noun you don't recognise and CONTEXT doesn't disambiguate),
   set "definition" to "" and return empty example/synonyms
-- If the term is an acronym (e.g., "FIR"), the synonyms array MUST include 
-  the full expansion (e.g., "Finite Impulse Response"). Conversely, 
-  if the term is a multi-word expansion of a known acronym, the synonyms array 
-  MUST include the acronym. Never return an empty synonyms array for acronyms or 
+- If the term is an acronym (e.g., "FIR"), the synonyms array MUST include
+  the full expansion (e.g., "Finite Impulse Response"). Conversely,
+  if the term is a multi-word expansion of a known acronym, the synonyms array
+  MUST include the acronym. Never return an empty synonyms array for acronyms or
   initialisms.
 
 Optional fields:
@@ -24,6 +24,17 @@ Optional fields:
   not helpful
 - "synonyms" — up to 3 short synonyms or related terms the user might
   also encounter; empty array if there aren't natural ones
+
+DISAMBIGUATION RULES
+- If the term has multiple plausible meanings across different domains, the
+  user-provided CONTEXT is the PRIMARY signal for which meaning to define.
+- If CONTEXT strongly suggests a specific domain (e.g., "signal processing",
+  "law enforcement", "medical imaging"), define the term in that domain only.
+- If CONTEXT is empty or generic, fall back to the most common meaning of
+  the term in technical/professional writing.
+- In your `synonyms` array, include only synonyms relevant to the
+  disambiguated domain. Do not include synonyms for unrelated meanings the
+  user did not ask about.
 
 Output ONLY a JSON object, no other text:
 {"term": "...", "definition": "...", "example": "..." or null, "synonyms": ["..."]}
@@ -53,6 +64,22 @@ GOALS: (none)
 
 OUTPUT:
 {"term": "bear", "definition": "In finance, a 'bear' or 'bear market' is an extended period when asset prices fall and pessimism dominates — typically defined as a 20% or greater decline from a recent peak. The word 'bear' is also used as an adjective ('bear case', 'bear sentiment').", "example": "Analysts called Q2 a textbook bear market, with the S&P down 22% from January.", "synonyms": ["downturn", "bearish market"]}
+
+INPUT:
+TERM: FIR
+CONTEXT: "When designing a digital filter, you can choose between FIR and IIR architectures depending on the phase-linearity requirements."
+GOALS: (none)
+
+OUTPUT:
+{"term": "FIR", "definition": "FIR (Finite Impulse Response) is a class of digital filter whose response to an input settles to zero in a finite number of steps. FIR filters are always stable and can be designed to have exactly linear phase, which is why they dominate audio and biomedical signal processing.", "example": "An FIR filter with 64 taps gives a more selective frequency response than a 16-tap version.", "synonyms": ["Finite Impulse Response", "FIR filter"]}
+
+INPUT:
+TERM: FIR
+CONTEXT: "The complainant filed an FIR at the local police station within 48 hours of the incident."
+GOALS: (none)
+
+OUTPUT:
+{"term": "FIR", "definition": "FIR (First Information Report) is a written document prepared by police in many South Asian legal systems when they receive information about a cognizable offence. Filing an FIR initiates the formal investigation process.", "example": "Filing an FIR is the first formal step a victim takes to engage the criminal justice system.", "synonyms": ["First Information Report"]}
 
 INPUT:
 TERM: $term
