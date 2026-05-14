@@ -86,6 +86,99 @@
             escape per site, with more frequent nudges in that window.
           </p>
 
+          <div class="strict-schedules" id="strictSchedules">
+            <div class="strict-schedules-header">
+              <h3 class="strict-schedules-title">Schedules</h3>
+              <p class="muted small">
+                Auto-toggle strict mode on a weekly repeat. Manual toggle wins
+                until the next scheduled transition.
+              </p>
+            </div>
+
+            <div class="strict-schedules-presets" role="group" aria-label="Quick presets">
+              <button type="button" class="schedule-preset" data-preset="workweek">
+                Mon-Fri 9-5
+              </button>
+              <button type="button" class="schedule-preset" data-preset="morning">
+                Mornings 8-12
+              </button>
+              <button type="button" class="schedule-preset" data-preset="afternoon">
+                Afternoons 2-5
+              </button>
+            </div>
+
+            <ul id="strict-schedule-list" class="strict-schedule-list">
+              <!-- Populated by options.js renderSchedules() -->
+            </ul>
+
+            <p class="muted small schedule-upgrade-hint" id="scheduleUpgradeHint" hidden>
+              Pro feature — upgrade to add unlimited schedules.
+            </p>
+
+            <button type="button" id="addScheduleBtn" class="schedule-add">
+              + Add schedule
+            </button>
+          </div>
+
+          <!-- Schedule editor modal — hidden by default, shown by options.js -->
+          <div
+            id="scheduleEditor"
+            class="schedule-editor"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="scheduleEditorTitle"
+            hidden
+          >
+            <div class="schedule-editor-card">
+              <h3 id="scheduleEditorTitle">New schedule</h3>
+
+              <label for="scheduleName">Name (optional)</label>
+              <input
+                type="text"
+                id="scheduleName"
+                placeholder="e.g. Deep work mornings"
+                maxlength="80"
+              />
+
+              <fieldset class="schedule-days">
+                <legend>Days</legend>
+                <label><input type="checkbox" data-day="0" /><span>Sun</span></label>
+                <label><input type="checkbox" data-day="1" /><span>Mon</span></label>
+                <label><input type="checkbox" data-day="2" /><span>Tue</span></label>
+                <label><input type="checkbox" data-day="3" /><span>Wed</span></label>
+                <label><input type="checkbox" data-day="4" /><span>Thu</span></label>
+                <label><input type="checkbox" data-day="5" /><span>Fri</span></label>
+                <label><input type="checkbox" data-day="6" /><span>Sat</span></label>
+              </fieldset>
+
+              <div class="schedule-time-row">
+                <label for="scheduleStart">Start</label>
+                <input type="time" id="scheduleStart" required />
+                <label for="scheduleEnd">End</label>
+                <input type="time" id="scheduleEnd" required />
+              </div>
+              <p class="muted small" id="scheduleOvernightHint" hidden>
+                End is earlier than start — this schedule spans midnight.
+              </p>
+
+              <label class="tone-option" for="scheduleEnabled">
+                <input type="checkbox" id="scheduleEnabled" checked />
+                <span>Enabled</span>
+              </label>
+
+              <div class="schedule-editor-actions">
+                <button type="button" id="scheduleCancel" class="secondary">
+                  Cancel
+                </button>
+                <button type="button" id="scheduleSave" class="primary">
+                  Save
+                </button>
+              </div>
+
+              <p class="schedule-editor-error" id="scheduleEditorError" hidden></p>
+            </div>
+          </div>
+
           <label class="tone-option" for="nudgeAudioEnabled">
             <input type="checkbox" id="nudgeAudioEnabled" />
             <span>Spoken nudges</span>

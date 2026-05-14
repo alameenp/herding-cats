@@ -32,6 +32,11 @@ import {
 import { setupIdleListener } from "./lib/idle.js";
 import { fireNudge, handleNudgeButtonClick } from "./lib/nudge.js";
 import { Storage } from "./lib/storage.js";
+import {
+  STRICT_SCHEDULE_ALARM,
+  applySchedulesNow,
+  wireUpScheduleAlarms,
+} from "./lib/strict-schedule.js";
 import { canonicalizeUrl, trimForLLM } from "./lib/url-canonical.js";
 
 const DAILY_SUMMARY_ALARM = "daily_summary";
@@ -663,13 +668,75 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
       chrome.runtime.onInstalled.addListener(() => scheduleDailySummaryAlarm());
     }
     chrome.alarms.onAlarm.addListener(async (alarm) => {
-      if (alarm.name !== DAILY_SUMMARY_ALARM) return;
+      if (alarm.name === DAILY_SUMMARY_ALARM) {
+        try {
+          // Auto path — runDailySummary itself short-circuits if the
+          // user already manually summarized today.
+          await runDailySummary({ source: "auto" });
+        } finally {
+          await scheduleDailySummaryAlarm();
+        }
+        return;
+      }
+      if (alarm.name === STRICT_SCHEDULE_ALARM) {
+        // Scheduled strict-mode transition. applySchedulesNow respects
+        // any active manual override, then re-wireUp re-arms the next
+        // alarm. Either step failing must NOT block the other — a
+        // wireUp failure is recoverable (the next user-driven edit
+        // re-wires), but a missed applySchedulesNow leaves the user
+        // in the wrong state until the next transition.
+        const storage = new Storage();
+        try {
+          await applySchedulesNow(storage);
+        } catch (err) {
+          console.warn("[herding-cats] applySchedulesNow failed", err);
+        }
+        try {
+          await wireUpScheduleAlarms(storage);
+        } catch (err) {
+          console.warn("[herding-cats] wireUpScheduleAlarms failed", err);
+        }
+        return;
+      }
+    });
+  }
+
+  // Strict-schedule bootstrap on every service-worker boot. The alarm
+  // itself persists across SW restarts (chrome.alarms guarantees that),
+  // but if the SW was dead WHEN the alarm's `when` came up, Chrome
+  // delivers the alarm immediately on wake. Calling applySchedulesNow
+  // here catches the rarer case where the alarm fired and was handled
+  // but the SW died mid-recompute — the state-on-disk gets reconciled
+  // and the next alarm is re-armed.
+  (async () => {
+    try {
+      const storage = new Storage();
+      await applySchedulesNow(storage);
+      await wireUpScheduleAlarms(storage);
+    } catch (err) {
+      console.warn("[herding-cats] strict-schedule bootstrap failed", err);
+    }
+  })();
+
+  // Re-wire the alarm when the options page mutates the schedule list.
+  // We only listen for changes to `strict_schedules` — every other
+  // key would needlessly recompute. The applySchedulesNow call here
+  // covers the case where an edit ADDS a schedule whose window already
+  // includes "now": the alarm fires next, but the user expects the
+  // state to flip immediately.
+  if (chrome.storage && chrome.storage.onChanged) {
+    chrome.storage.onChanged.addListener(async (changes, area) => {
+      if (area !== "local") return;
+      if (!changes.strict_schedules) return;
       try {
-        // Auto path — runDailySummary itself short-circuits if the
-        // user already manually summarized today.
-        await runDailySummary({ source: "auto" });
-      } finally {
-        await scheduleDailySummaryAlarm();
+        const storage = new Storage();
+        await applySchedulesNow(storage);
+        await wireUpScheduleAlarms(storage);
+      } catch (err) {
+        console.warn(
+          "[herding-cats] strict-schedule re-wire on storage change failed",
+          err,
+        );
       }
     });
   }

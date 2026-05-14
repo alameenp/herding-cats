@@ -32,6 +32,18 @@
       </label>
     </header>
 
+    <!--
+      Scheduled-strict-mode indicator. Hidden unless an enabled schedule
+      is active right now AND there's an upcoming transition off. The
+      popup writes "Scheduled until 5:00 PM" here so users see the
+      schedule's presence without opening Settings. populate happens in
+      popup.js renderScheduleIndicator().
+    -->
+    <div id="scheduleIndicator" class="schedule-indicator" hidden>
+      <span class="schedule-pill">Strict mode</span>
+      <span class="schedule-until" id="scheduleIndicatorText"></span>
+    </div>
+
     <main id="root" class="state-loading">
       <p class="muted" id="loading">Loading...</p>
 
