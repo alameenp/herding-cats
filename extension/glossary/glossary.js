@@ -176,22 +176,12 @@ function makeRow(entries, ariaLabel) {
     card.setAttribute("role", "listitem");
     row.appendChild(card);
   }
-  // Mouse-wheel horizontal scrolling on platforms where the trackpad
-  // delivers a vertical delta — converts wheel-y into scroll-x so the
-  // user doesn't need to shift-scroll.
-  row.addEventListener(
-    "wheel",
-    (e) => {
-      if (e.deltaY !== 0 && e.deltaX === 0) {
-        row.scrollLeft += e.deltaY;
-        e.preventDefault();
-      }
-    },
-    { passive: false },
-  );
-  // Arrow-key scroll when the row itself has focus (rare, but cheap to
-  // wire). Cards inside have their own tab order; this is for when the
-  // user tabs onto the row container via TalkBack/VoiceOver.
+  // Used to attach a wheel-to-scrollLeft handler so the row could be
+  // horizontally scrolled with a vertical wheel. The row is now a
+  // wrapping CSS grid (see glossary.css `.glossary-row`) and there's
+  // no horizontal overflow to scroll — the handler became a no-op
+  // that also blocked normal page scrolling via preventDefault, so it
+  // was removed.
   row.tabIndex = -1;
   return row;
 }

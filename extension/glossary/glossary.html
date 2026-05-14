@@ -7,66 +7,75 @@
     <link rel="stylesheet" href="glossary.css" />
   </head>
   <body>
-    <header class="glossary-header">
-      <div class="glossary-header-inner">
-        <img
-          src="../icons/icon-128.png"
-          alt=""
-          width="32"
-          height="32"
-          class="brand-logo"
-        />
-        <div class="glossary-header-text">
-          <h1>Your Glossary</h1>
-          <p class="muted small" id="countTag" aria-live="polite"></p>
+    <!--
+      Single page-level container. Caps overall layout at 1400px and
+      centers — keeps the cards' grid from sprawling on ultrawide
+      monitors, while letting it expand past the previous 1200px on
+      regular laptops. The modal stays a sibling of this container
+      (body-level) so the backdrop spans the full viewport.
+    -->
+    <div class="glossary-container">
+      <header class="glossary-header">
+        <div class="glossary-header-inner">
+          <img
+            src="../icons/icon-128.png"
+            alt=""
+            width="32"
+            height="32"
+            class="brand-logo"
+          />
+          <div class="glossary-header-text">
+            <h1>Your Glossary</h1>
+            <p class="muted small" id="countTag" aria-live="polite"></p>
+          </div>
         </div>
-      </div>
 
-      <div class="glossary-search">
-        <!-- Visually hidden label for screen readers; the placeholder
-             covers sighted users. -->
-        <label class="sr-only" for="search">Search glossary entries</label>
-        <input
-          id="search"
-          type="search"
-          placeholder="Search terms, definitions, and examples..."
-          autocomplete="off"
-          aria-describedby="search-hint"
-        />
-        <button
-          type="button"
-          id="searchClear"
-          class="search-clear"
-          aria-label="Clear search"
-          hidden
-        >
-          ×
-        </button>
-        <p id="search-hint" class="sr-only">
-          Type to filter entries by term, definition, or example.
-        </p>
-      </div>
-    </header>
+        <div class="glossary-search">
+          <!-- Visually hidden label for screen readers; the placeholder
+               covers sighted users. -->
+          <label class="sr-only" for="search">Search glossary entries</label>
+          <input
+            id="search"
+            type="search"
+            placeholder="Search terms, definitions, and examples..."
+            autocomplete="off"
+            aria-describedby="search-hint"
+          />
+          <button
+            type="button"
+            id="searchClear"
+            class="search-clear"
+            aria-label="Clear search"
+            hidden
+          >
+            ×
+          </button>
+          <p id="search-hint" class="sr-only">
+            Type to filter entries by term, definition, or example.
+          </p>
+        </div>
+      </header>
 
-    <main id="main">
-      <!-- JS populates: alphabetical sections OR a single "Results" row.
-           Both states share .glossary-section / .glossary-row markup so
-           CSS doesn't branch on view mode. -->
-      <div id="grid" class="glossary-grid" aria-live="polite"></div>
+      <main id="main">
+        <!-- JS populates: alphabetical sections OR a single "Results" row.
+             Both states share .glossary-section / .glossary-row markup so
+             CSS doesn't branch on view mode. -->
+        <div id="grid" class="glossary-grid" aria-live="polite"></div>
 
-      <!-- Empty states (no entries / no matches) — show one at a time. -->
-      <section id="empty-state" class="glossary-empty" hidden>
-        <div class="glossary-empty-icon" aria-hidden="true">📖</div>
-        <h2>No glossary entries yet</h2>
-        <p class="muted">
-          Highlight a term on any page and right-click → "Add to glossary".
-        </p>
-      </section>
-      <section id="no-results" class="glossary-empty" hidden>
-        <h2>No terms match <q id="no-results-query"></q></h2>
-        <p class="muted">Try a different search.</p>
-      </section>
-    </main>
+        <!-- Empty states (no entries / no matches) — show one at a time. -->
+        <section id="empty-state" class="glossary-empty" hidden>
+          <div class="glossary-empty-icon" aria-hidden="true">📖</div>
+          <h2>No glossary entries yet</h2>
+          <p class="muted">
+            Highlight a term on any page and right-click → "Add to glossary".
+          </p>
+        </section>
+        <section id="no-results" class="glossary-empty" hidden>
+          <h2>No terms match <q id="no-results-query"></q></h2>
+          <p class="muted">Try a different search.</p>
+        </section>
+      </main>
+    </div>
 
     <!-- Detail/edit modal. JS toggles `hidden` + populates contents. The
          backdrop and dialog are siblings (not nested) so the click-

@@ -33,10 +33,17 @@ body {
 /* Header                                                              */
 /* ------------------------------------------------------------------ */
 
-.glossary-header {
-  max-width: 1200px;
+/* Page-level wrapper. Caps everything at 1400px and centers; per-
+ * element max-widths/margins below are dropped because this single
+ * point of constraint replaces them. */
+.glossary-container {
+  max-width: 1400px;
   margin: 0 auto;
-  padding: 36px 32px 12px;
+  padding: 0 24px;
+}
+
+.glossary-header {
+  padding: 36px 0 12px;
 }
 .glossary-header-inner {
   display: flex;
@@ -102,9 +109,7 @@ body {
 /* ------------------------------------------------------------------ */
 
 main {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 32px 48px;
+  padding: 0 0 48px;
 }
 .glossary-grid {
   display: flex;
@@ -112,66 +117,53 @@ main {
   gap: 20px;
 }
 
-/* Each alphabetical section: a wide letter on the left, the horizontal
- * row of cards on the right. Small viewports stack with the letter
- * above its row. */
+/* Each alphabetical section: the letter on the left (a wide-viewport
+ * column) and the cards' grid on the right. Below the breakpoint the
+ * letter stacks above the cards as a small inline header. */
 .glossary-section {
   display: grid;
   grid-template-columns: 80px 1fr;
+  gap: 24px;
+  margin-bottom: 32px;
   align-items: start;
-  gap: 16px;
 }
 .glossary-letter {
   font-size: 3rem;
-  font-weight: 800;
-  line-height: 1;
+  font-weight: 700;
   color: var(--brand-accent-strong);
-  opacity: 0.4;
-  text-align: center;
-  position: sticky;
-  top: 16px;
+  opacity: 0.35;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  padding-top: 8px;
   user-select: none;
 }
-@media (max-width: 720px) {
+@media (max-width: 700px) {
   .glossary-section {
     grid-template-columns: 1fr;
+    gap: 8px;
   }
   .glossary-letter {
-    text-align: left;
-    position: static;
-    font-size: 2rem;
-    margin-bottom: 4px;
+    font-size: 1.5rem;
+    padding-top: 0;
   }
 }
 
-/* Horizontally-scrolling card row. Hidden-but-styled scrollbar on
- * webkit; thin native one on Firefox. scroll-snap keeps cards aligned
- * to the start edge so a half-card never sits at the viewport gutter. */
+/* Responsive auto-fill grid. Cards reflow to fill the available
+ * width — multiple rows when there are many, neatly distributed when
+ * there are few. Replaces the previous horizontal-scroll flex row,
+ * which left most of the page empty when a letter only had 1-3 cards. */
 .glossary-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   gap: 16px;
-  padding: 8px 4px 16px;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: thin;
-  scrollbar-color: var(--brand-border) transparent;
-}
-.glossary-row::-webkit-scrollbar {
-  height: 8px;
-}
-.glossary-row::-webkit-scrollbar-track {
-  background: transparent;
-}
-.glossary-row::-webkit-scrollbar-thumb {
-  background: var(--brand-border);
-  border-radius: 4px;
+  padding: 8px 0 16px;
 }
 
-/* The cube card. Fixed 170x170 so we never lay out before content
- * lands — keeps the row stable on first paint. */
+/* The cube card. Height is fixed so multi-row grids stay rectilinear;
+ * width is `100%` of the grid cell rather than a fixed 170px (the
+ * fixed width was only needed when the row was a horizontal scroll). */
 .glossary-card {
-  flex: 0 0 auto;
-  width: 170px;
+  width: 100%;
   height: 170px;
   border-radius: 18px;
   background: #292966;
@@ -181,7 +173,6 @@ main {
   flex-direction: column;
   gap: 8px;
   cursor: pointer;
-  scroll-snap-align: start;
   border: 0;
   text-align: left;
   font-family: inherit;
