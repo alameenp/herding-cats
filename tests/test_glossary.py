@@ -229,3 +229,72 @@ def test_mlflow_logging_omits_term_and_context_text(client, monkeypatch):
     assert "Use a FIR filter" not in flat_repr
     assert "Finite Impulse Response" not in flat_repr
     assert "example.com" not in flat_repr
+
+
+# ---------------------------------------------------------------------------
+# Disambiguation — the user-supplied context flows through to the LLM
+# prompt verbatim, so two requests for the same term with different
+# contexts produce different prompts (and therefore can produce
+# different definitions). The LLM is mocked; we're testing the
+# plumbing, not the model.
+# ---------------------------------------------------------------------------
+
+
+def test_context_flows_through_to_prompt(client):
+    """Two calls for "FIR" with technical vs legal contexts should send
+    two distinct prompts to the LLM, each containing the user's
+    context substring. Without this guarantee, the disambiguation
+    feature is just UI theatre."""
+    classifier.llm = _llm_returning(
+        '{"term": "FIR", "definition": "...", "example": null, "synonyms": []}'
+    )
+
+    technical_ctx = (
+        "When designing a digital filter you can pick FIR or IIR architectures."
+    )
+    legal_ctx = (
+        "The complainant filed an FIR at the local police station within 48 hours."
+    )
+
+    r1 = client.post(
+        "/glossary/generate",
+        json={"term": "FIR", "context": technical_ctx},
+    )
+    assert r1.status_code == 200, r1.text
+
+    r2 = client.post(
+        "/glossary/generate",
+        json={"term": "FIR", "context": legal_ctx},
+    )
+    assert r2.status_code == 200, r2.text
+
+    # Two LLM calls were made.
+    assert classifier.llm.generate.call_count == 2
+    prompts = [
+        c.args[0] if c.args else c.kwargs.get("prompt", "")
+        for c in classifier.llm.generate.call_args_list
+    ]
+    # Each call's prompt contains its own context verbatim.
+    assert technical_ctx in prompts[0]
+    assert legal_ctx in prompts[1]
+    # Cross-check: neither prompt accidentally leaked the other's
+    # context. This is the actual disambiguation guarantee — the
+    # LLM is seeing only the user's chosen disambiguation signal.
+    assert legal_ctx not in prompts[0]
+    assert technical_ctx not in prompts[1]
+
+
+def test_empty_context_falls_back_to_placeholder_in_prompt(client):
+    """Per app/glossary.py, an empty context renders as
+    "(no surrounding context provided)" in the prompt so the LLM
+    sees an explicit signal rather than a literal blank slot. Keeps
+    the disambiguation rules in the prompt readable."""
+    classifier.llm = _llm_returning(
+        '{"term": "FIR", "definition": "...", "example": null, "synonyms": []}'
+    )
+
+    r = client.post("/glossary/generate", json={"term": "FIR", "context": ""})
+    assert r.status_code == 200
+
+    prompt = classifier.llm.generate.call_args.args[0]
+    assert "(no surrounding context provided)" in prompt
