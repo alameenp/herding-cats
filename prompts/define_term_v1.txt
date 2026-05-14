@@ -13,6 +13,11 @@ Constraints on the definition:
 - If the term genuinely cannot be defined from CONTEXT (e.g. it's a
   proper noun you don't recognise and CONTEXT doesn't disambiguate),
   set "definition" to "" and return empty example/synonyms
+- If the term is an acronym (e.g., "FIR"), the synonyms array MUST include 
+  the full expansion (e.g., "Finite Impulse Response"). Conversely, 
+  if the term is a multi-word expansion of a known acronym, the synonyms array 
+  MUST include the acronym. Never return an empty synonyms array for acronyms or 
+  initialisms.
 
 Optional fields:
 - "example" — one sentence showing the term used in a sentence; null if
