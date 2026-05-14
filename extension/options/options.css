@@ -618,8 +618,11 @@ button.primary:disabled {
   display: inline-block;
   padding: 6px 14px;
   font-size: 12px;
-  font-weight: 500;
-  color: #fff;
+  /* Bold, near-black text. The brand-accent fill is warm amber; pure
+     black on amber reads as the primary CTA without competing with
+     the cream-peach schedule rows below. */
+  font-weight: 700;
+  color: #1F1F35;
   background: var(--brand-accent);
   border: 0;
   border-radius: 999px;
@@ -642,8 +645,11 @@ button.primary:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 4px;
+  /* Tighter than the previous 6px 10px — the rows were oversized
+     relative to the small label text inside them. Trimming both
+     axes keeps the chip proportional to its contents. */
+  padding: 4px 8px;
   border: 1px solid #F2D6A8;
   /* Pill-rounded — fully curved short ends, soft on the long edges.
      Combined with the smaller padding above, the row reads as a
@@ -666,7 +672,10 @@ button.primary:disabled {
   flex: 1 1 auto;
   min-width: 0;
   font-size: 12px;
-  font-weight: 500;
+  /* Bold to match the new "Add schedule" CTA's weight, so the saved
+     rows read as first-class entities on the page rather than
+     after-the-fact list items. */
+  font-weight: 700;
   /* Explicit dark fill instead of `var(--brand-text)`: the variable
      resolves to the sidebar's text color (white) at this DOM depth,
      not the body's. */
