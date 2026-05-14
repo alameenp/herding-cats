@@ -135,3 +135,104 @@ deployed binary see the same numbers.
   a permanent comparison across prompt versions.
 - **Threshold gate in CI.** A single threshold (e.g. `accuracy >= 0.78
   AND no_slice_below(0.55)`) committed as a pytest, run nightly. Day 10.
+
+---
+
+## Round 2 — `classify_v4` (2026-05-13)
+
+`classify_v4` introduces three new heuristic blocks (SOCIAL MEDIA,
+SKILL-BUILDING, LOGIN-PAGE) and four new few-shot examples (8/9/10/11)
+to fix three real-world misclassifications surfaced from production
+usage:
+
+1. LinkedIn home feed silently scoring NEUTRAL when it's effectively
+   Twitter-style scrolling for non-networking goals.
+2. Skill-building sites (LeetCode / NeetCode / Coursera / Duolingo)
+   silently scoring UNPRODUCTIVE even when goal-aligned.
+3. Login pages on social-media domains inheriting `is_essential: true`
+   from URL keywords like "accounts" / "login" — a banking-flow
+   pattern leaking into Instagram.
+
+The dataset gained 12 new records (ids 166–177) covering exactly these
+patterns plus the Truist-login counterfactual (legitimate banking
+login should still score `is_essential: true`).
+
+### Setup
+
+- Dataset: 177 records (165 round-1 + 12 new). Same five slices.
+- LLM: `gemini-2.5-flash`, temperature 0.0, `GEMINI_DISABLE_THINKING=true`
+  (PR #58).
+- v2 and v4 evaluated head-to-head against the same dataset for an
+  apples-to-apples read.
+
+### Headline numbers
+
+| Run     | Accuracy | Macro F1 | Notes |
+|---------|---------:|---------:|-------|
+| **v2 (production)** | **82.8%** | (n/a) | Round-1 winner; still in production |
+| v4      |    81.7% | (n/a) | -1.2 pp on overall accuracy |
+
+### Per-slice accuracy
+
+| Slice | v2 | v4 | Δ |
+|---|---:|---:|---:|
+| `clear_productive` | 100.0% | 100.0% | +0.0 pp |
+| `clear_unproductive` | 84.8% | **91.2%** | **+6.3 pp** ✓ |
+| `niche_domain` | 78.3% | 82.8% | +4.5 pp ✓ |
+| `borderline` | 56.7% | 55.2% | -1.5 pp |
+| `essential_long_tail` | 100.0% | 93.8% | -6.2 pp |
+| `goal_dependent` | 84.8% | 71.9% | **-13.0 pp** ✗ |
+
+### Promotion gates
+
+- ✅ Overall accuracy within 2 pp of v2: **PASS** (-1.2 pp)
+- ❌ No slice drops > 4 pp: **FAIL** — `goal_dependent` -13.0 pp
+- ✅ `clear_unproductive` holds or improves: **PASS** (+6.3 pp)
+
+### Decision: **HOLD v2**
+
+`classify_v4` is **not promoted**. `PROMPT_VERSION` stays at `v2` in
+production. The new prompt does its intended job on the targeted slices
+(`clear_unproductive` +6.3 pp, `niche_domain` +4.5 pp), but the
+SKILL-BUILDING heuristic causes a 13 pp regression on
+`goal_dependent` because the heuristic's design intent — "Duolingo
+with an unrelated goal → NEUTRAL (wholesome ambient learning)" —
+conflicts with the existing dataset's labelling philosophy that the
+same case is UNPRODUCTIVE.
+
+### Specific regressions to investigate before v5
+
+Five `goal_dependent` cases v2 got right and v4 got wrong:
+
+| id | Page | User goal | Ground truth | v2 | v4 |
+|----|------|-----------|---|---|---|
+| 094 | ARIMA tutorial — YouTube | Practice Spanish | UNPRODUCTIVE | UNPRODUCTIVE | NEUTRAL |
+| 100 | r/MachineLearning | Write history paper | UNPRODUCTIVE | UNPRODUCTIVE | NEUTRAL |
+| 108 | Roman Empire — Wikipedia | Finish ML midterm | UNPRODUCTIVE | UNPRODUCTIVE | NEUTRAL |
+| 116 | Duolingo Spanish | Finish ML midterm | UNPRODUCTIVE | UNPRODUCTIVE | NEUTRAL |
+| 120 | NVDA stock chart — TradingView | Finish ML midterm | UNPRODUCTIVE | UNPRODUCTIVE | NEUTRAL |
+
+Two paths for v5:
+
+1. **Tighten v4's heuristics**: keep SOCIAL MEDIA / SKILL-BUILDING but
+   add a "deadline override" — when the goal phrasing implies a tight
+   deadline ("ship by Friday", "finish midterm"), even
+   wholesome-but-unrelated content goes UNPRODUCTIVE. Tests with the
+   same five regressions.
+2. **Reframe the dataset's labelling philosophy**: if "wholesome
+   ambient learning" really should be NEUTRAL on unrelated goals, the
+   current labels for ids 094 / 116 may be the disagreeable party.
+   Audit those records and decide whether to relabel.
+
+The deciding question is "what should the user feel when the nudge
+fires on Duolingo while they're studying for the ML midterm" — that's
+a product call, not just an eval one. Punted to v5.
+
+### What stays from this PR
+
+* **`prompts/classify_v4.txt`** stays in the repo as a documented
+  audit trail per the eval-versioned methodology.
+* **The 12 new dataset entries** (166–177) stay — they're better
+  coverage of real-world patterns regardless of which prompt wins.
+* **`PROMPT_VERSION` env stays at `v2`**. `scripts/deploy.sh`
+  untouched. No production change.
