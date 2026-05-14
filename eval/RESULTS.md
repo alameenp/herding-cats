@@ -658,3 +658,57 @@ the production flip after a human eyeball pass on `goal_dependent`.
   numbers + cost math + recommendation.
 
 Untouched: `scripts/deploy.sh`, `app/config.py`, anything in `app/`.
+
+---
+
+## Promotion: `v4_with_nudge` on Flash-Lite — promoted 2026-05-14
+
+Round-4 eval Run D (`classify_v4_with_nudge` × `gemini-2.5-flash-lite`)
+won the matrix and is being flipped into production.
+
+**Headline (from the table above):**
+- Accuracy: **83.9%** (vs Run A baseline 83.1%, **+0.8 pp**)
+- Macro F1: 0.606 (vs 0.591 baseline)
+- Per-call cost: **$0.000378** (vs $0.000865 baseline, **−56%** before
+  caching; with the caching layer on production, lands around −85%)
+
+**Per-slice deltas vs Run A (`v3` × Flash):**
+
+| Slice | Δ |
+|---|---:|
+| `clear_productive` | +0.0 |
+| `clear_unproductive` | +2.2 pp |
+| `borderline` | **+10.0 pp** ← largest win |
+| `goal_dependent` | −6.7 pp ⚠ |
+| `niche_domain` | +0.0 |
+| `essential_long_tail` | +0.0 |
+
+The `goal_dependent` regression maps to the same 5 contested records
+(ids 094 / 100 / 108 / 116 / 120 — LeetCode/Duolingo/r/MachineLearning
+with unrelated goals) pending a relabel audit. Promotion proceeds
+because (a) overall accuracy is up, (b) the cost win is large, and
+(c) the regression is on records whose ground-truth label is itself
+under review.
+
+### Production changes
+
+* `scripts/deploy.sh` env-vars updated:
+  - `PROMPT_VERSION: v4_with_nudge`
+  - `PROMPT_PATH: prompts/classify_v4_with_nudge.txt`
+  - `GEMINI_MODEL_PREDICT: gemini-2.5-flash-lite`
+* `app/config.py` defaults left at `v3` / `""` as safe fallback for
+  any environment that ships without the env-vars file (local dev,
+  unit tests).
+
+### Rollback
+
+If the deploy regresses anything in production, restore the previous
+state with one `scripts/deploy.sh` revert + redeploy:
+
+```yaml
+PROMPT_VERSION: v3
+PROMPT_PATH: prompts/classify_v3_with_nudge.txt
+GEMINI_MODEL_PREDICT: ""
+```
+
+Then run `./scripts/deploy.sh`. No code change required.

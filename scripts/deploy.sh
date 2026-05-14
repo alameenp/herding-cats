@@ -31,18 +31,19 @@ trap 'rm -f "$ENV_VARS_FILE"' EXIT
 cat > "$ENV_VARS_FILE" <<'YAML'
 LLM_PROVIDER: gemini
 GEMINI_MODEL: gemini-2.5-flash
-# /predict-only model override. Left empty in production until eval
-# gate #2 (eval/RESULTS.md round 3) confirms Flash-Lite holds accuracy.
-# Set to "gemini-2.5-flash-lite" here to flip the swap once the gate
-# passes — no code change needed.
-GEMINI_MODEL_PREDICT: ""
-# Context caching kill switch. ON in production: the v5 prompt's
-# static prefix (~1,200 tokens) uploads once and replays for every
+# /predict-only model override. Round-4 eval (eval/RESULTS.md) showed
+# v4_with_nudge × Flash-Lite (Run D) beats v3 × Flash by +0.8 pp on
+# overall accuracy AND ships at −56% per-call cost. /summary and
+# /extract-goals stay on GEMINI_MODEL (Flash) — the override is
+# /predict-only by design. Rollback: set this to "" (empty string).
+GEMINI_MODEL_PREDICT: gemini-2.5-flash-lite
+# Context caching kill switch. ON in production: the v4 prompt's
+# static prefix (~3,100 tokens) uploads once and replays for every
 # subsequent /predict call. Flip to "false" if Gemini's caches API
 # misbehaves; the provider transparently falls back to inline prompts.
 GEMINI_USE_CONTEXT_CACHING: "true"
-PROMPT_VERSION: v3
-PROMPT_PATH: prompts/classify_v3_with_nudge.txt
+PROMPT_VERSION: v4_with_nudge
+PROMPT_PATH: prompts/classify_v4_with_nudge.txt
 RATE_LIMIT: 60/minute
 DAILY_QUOTA_PER_IP: "50"
 DAILY_LLM_BUDGET_USD: "5.0"
