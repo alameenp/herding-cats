@@ -642,14 +642,19 @@ button.primary:disabled {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--brand-border);
-  border-radius: 6px;
-  background: #FFFFFF;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid #F2D6A8;
+  /* Pill-rounded — fully curved short ends, soft on the long edges.
+     Combined with the smaller padding above, the row reads as a
+     compact chip rather than a card. */
+  border-radius: 999px;
+  /* Subtle light orange-yellow mix — cream-peach. Distinct from the
+     dark sidebar without being the harsh white that came before, and
+     warm enough to read as "saved" UI rather than "empty card". */
+  background: #FFF4D6;
   /* Hardcoded — was inheriting from the dark sidebar's `--brand-text`
-     (white), making the label invisible against this row's white
-     background. The row sets the default for descendants; the label
+     (white). The row sets the default for descendants; the label
      rule below pins it explicitly as a second line of defense. */
   color: #1F1F35;
 }
@@ -660,7 +665,7 @@ button.primary:disabled {
 .schedule-list-label {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   /* Explicit dark fill instead of `var(--brand-text)`: the variable
      resolves to the sidebar's text color (white) at this DOM depth,

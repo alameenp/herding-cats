@@ -344,7 +344,6 @@ function _formatHour(minutes) {
 async function renderScheduleList(storage) {
   const list = document.getElementById("scheduleList");
   if (!list) return;
-  const settings = await storage.getSettings();
   const schedules = await getSchedules(storage);
 
   list.innerHTML = "";
@@ -352,20 +351,31 @@ async function renderScheduleList(storage) {
     list.appendChild(_renderScheduleListRow(storage, s));
   }
 
-  // Free-tier cap: hide the upgrade hint until the cap is reached.
-  // Paid users never see it.
+  // ---- PRO-TIER GATE: temporarily disabled ---------------------------
+  // The free-tier cap (1 schedule) is on hold while we figure out the
+  // pricing story — every user gets unlimited schedules for now.
+  // To restore the cap, swap this block back to its previous form:
+  //
+  //   const settings = await storage.getSettings();
+  //   const hint = document.getElementById("scheduleUpgradeHint");
+  //   if (hint) {
+  //     if (!settings.isPaid && schedules.length >= MAX_SCHEDULES_FREE) {
+  //       hint.removeAttribute("hidden");
+  //     } else {
+  //       hint.setAttribute("hidden", "");
+  //     }
+  //   }
+  //   const addBtn = document.getElementById("addScheduleBtn");
+  //   if (addBtn) {
+  //     addBtn.disabled = !settings.isPaid && schedules.length >= MAX_SCHEDULES_FREE;
+  //   }
+  //
+  // Until then: always hide the upgrade hint and never disable the
+  // Add button.
   const hint = document.getElementById("scheduleUpgradeHint");
-  if (hint) {
-    if (!settings.isPaid && schedules.length >= MAX_SCHEDULES_FREE) {
-      hint.removeAttribute("hidden");
-    } else {
-      hint.setAttribute("hidden", "");
-    }
-  }
+  if (hint) hint.setAttribute("hidden", "");
   const addBtn = document.getElementById("addScheduleBtn");
-  if (addBtn) {
-    addBtn.disabled = !settings.isPaid && schedules.length >= MAX_SCHEDULES_FREE;
-  }
+  if (addBtn) addBtn.disabled = false;
 }
 
 function _renderScheduleListRow(storage, schedule) {
@@ -546,14 +556,20 @@ async function _saveScheduleFromModal(storage) {
   // start > end is allowed — treated as overnight by the underlying
   // schedule engine (e.g. Fri 22:00 → Sat 02:00).
 
-  const settings = await storage.getSettings();
+  // ---- PRO-TIER GATE: temporarily disabled ---------------------------
+  // To restore the free-tier cap on save, reinstate:
+  //
+  //   const settings = await storage.getSettings();
+  //   if (_editingScheduleId === null) {
+  //     const existing = await getSchedules(storage);
+  //     if (!settings.isPaid && existing.length >= MAX_SCHEDULES_FREE) {
+  //       _showScheduleError("Free tier allows 1 schedule. Upgrade for unlimited.");
+  //       return;
+  //     }
+  //     ...
+  //   }
 
   if (_editingScheduleId === null) {
-    const existing = await getSchedules(storage);
-    if (!settings.isPaid && existing.length >= MAX_SCHEDULES_FREE) {
-      _showScheduleError("Free tier allows 1 schedule. Upgrade for unlimited.");
-      return;
-    }
     await addSchedule(
       {
         id: crypto.randomUUID(),
