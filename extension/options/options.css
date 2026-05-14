@@ -646,7 +646,12 @@ button.primary:disabled {
   padding: 8px 10px;
   border: 1px solid var(--brand-border);
   border-radius: 6px;
-  background: var(--brand-bg-elevated, #fff);
+  background: #FFFFFF;
+  /* Hardcoded — was inheriting from the dark sidebar's `--brand-text`
+     (white), making the label invisible against this row's white
+     background. The row sets the default for descendants; the label
+     rule below pins it explicitly as a second line of defense. */
+  color: #1F1F35;
 }
 .schedule-list-row.is-disabled {
   opacity: 0.55;
@@ -656,10 +661,12 @@ button.primary:disabled {
   flex: 1 1 auto;
   min-width: 0;
   font-size: 13px;
-  color: var(--brand-text);
+  font-weight: 500;
+  /* Explicit dark fill instead of `var(--brand-text)`: the variable
+     resolves to the sidebar's text color (white) at this DOM depth,
+     not the body's. */
+  color: #1F1F35;
   cursor: pointer;
-  /* The label IS the edit affordance — give it a hover state so it
-     reads as clickable, not just static text. */
   background: transparent;
   border: 0;
   text-align: left;
@@ -669,7 +676,7 @@ button.primary:disabled {
   text-overflow: ellipsis;
 }
 .schedule-list-label:hover {
-  color: var(--brand-accent-strong);
+  color: #292966;
   text-decoration: underline;
 }
 
