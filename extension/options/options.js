@@ -1376,18 +1376,28 @@ async function main() {
   }
 
   // ---- Goals ---------------------------------------------------------
-  document.getElementById("addGoalBtn").addEventListener("click", async () => {
+
+  // Soft cap: encourage discipline at 5 active goals via a one-line
+  // warning + an explicit "Add anyway" link. The user retains agency.
+  // The PredictRequest schema's max_length=20 is the only hard ceiling;
+  // this cap is purely UX.
+  const SOFT_ACTIVE_GOAL_CAP = 5;
+
+  // Persist the inputs into a new goal row. Shared between the default
+  // Add button path and the warning's "Add anyway" path so the two
+  // can't drift on validation, status copy, or storage mechanics.
+  async function _finalizeGoalAdd() {
     const textInput = document.getElementById("newGoalText");
     const startInput = document.getElementById("newGoalStart");
     const endInput = document.getElementById("newGoalEnd");
     const text = textInput.value.trim();
     if (text.length === 0) {
       status("addGoalStatus", "Goal text is required.", "bad");
-      return;
+      return false;
     }
     if (!_validDateRange(startInput.value, endInput.value)) {
       status("addGoalStatus", "End date must be on or after start date.", "bad");
-      return;
+      return false;
     }
     const goals = await storage.getGoals();
     goals.push(
@@ -1401,7 +1411,30 @@ async function main() {
     startInput.value = "";
     endInput.value = "";
     status("addGoalStatus", "Added.", "good");
+    // Always tear the warning down after a successful add — the next
+    // attempt re-evaluates the active count from scratch.
+    document.getElementById("goalCapWarning").setAttribute("hidden", "");
     await renderGoals(storage);
+    return true;
+  }
+
+  document.getElementById("addGoalBtn").addEventListener("click", async () => {
+    // Count CURRENT active goals before the add. If we're already at
+    // (or past — defensive) the soft cap, render the warning and let
+    // the user decide. The warning's "Add anyway" button finalises
+    // the add via the shared helper.
+    const activeNow = await storage.getActiveGoals();
+    const warning = document.getElementById("goalCapWarning");
+    if (activeNow.length >= SOFT_ACTIVE_GOAL_CAP) {
+      warning.removeAttribute("hidden");
+      return;
+    }
+    warning.setAttribute("hidden", "");
+    await _finalizeGoalAdd();
+  });
+
+  document.getElementById("goalCapAddAnyway").addEventListener("click", async () => {
+    await _finalizeGoalAdd();
   });
 
   document.getElementById("showCompleted").addEventListener("change", async (e) => {
