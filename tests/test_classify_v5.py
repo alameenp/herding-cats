@@ -108,10 +108,11 @@ def test_design_notes_prefix_is_present(prompt_text: str):
 
 
 def test_prefix_sentinel_is_present_for_cache_split(prompt_text: str):
-    # The classifier splits the prompt on this exact literal — see
-    # _PROMPT_PREFIX_SENTINEL in app/model.py. The sentinel must appear
-    # exactly once so the split is unambiguous.
-    sentinel = "The user's goals for today:"
+    # The classifier splits the prompt on the `$goals` placeholder
+    # literal (see _PROMPT_PREFIX_SENTINEL in app/model.py). The
+    # placeholder must appear exactly once so the split is unambiguous;
+    # everything before it is the cacheable static prefix.
+    sentinel = "$goals"
     assert prompt_text.count(sentinel) == 1
 
 
@@ -146,9 +147,9 @@ def test_loaded_v5_classifier_captures_static_prefix(loaded_v5_classifier):
     # load(). Caching is wired to this attribute; if it's None the
     # whole optimisation no-ops.
     assert loaded_v5_classifier._prompt_prefix is not None
-    # The prefix ends right before the variable sentinel.
-    assert loaded_v5_classifier._prompt_prefix.endswith("\n") or loaded_v5_classifier._prompt_prefix
-    assert "The user's goals for today:" not in loaded_v5_classifier._prompt_prefix
+    # The prefix ends right before the `$goals` placeholder — i.e. the
+    # prefix is everything UP TO the variable section.
+    assert "$goals" not in loaded_v5_classifier._prompt_prefix
 
 
 def test_call_llm_passes_prefix_to_provider(loaded_v5_classifier):
