@@ -21,18 +21,28 @@ from app.schemas import RecentEvent, UserProfile
 from app.utils.url import domain_of
 
 # Sentinel that marks the boundary between the static (cacheable) prefix
-# and the per-request variable suffix in the v5+ prompt. v3-and-earlier
-# prompts don't contain it, which is fine — the classifier transparently
-# falls back to sending the full prompt inline when the sentinel is
-# absent. KEEP THIS STRING IN SYNC with the literal in prompts/classify_v5.txt;
-# we anchor on the exact text rather than a regex so a typo in the prompt
-# can't silently leak the goal list into the cached prefix.
-_PROMPT_PREFIX_SENTINEL = "The user's goals for today:"
+# and the per-request variable suffix. We anchor on the `$goals`
+# Template placeholder literal because (a) every prompt file in
+# `prompts/` contains exactly one occurrence — verified — making this
+# universal across all prompt versions, and (b) the byte position of
+# `$goals` IS the boundary: everything before it is static (no
+# substitutions); everything from `$goals` onward is per-request. If
+# you ever introduce a second `$goals` reference in a prompt, this
+# `find()` will pick the first one — keep the placeholder unique.
+_PROMPT_PREFIX_SENTINEL = "$goals"
 
 # Defaults for the prompt's $user_name / $tone slots when the request
 # omits a UserProfile. Keeps unauthenticated extension calls working.
 _DEFAULT_USER_NAME = "you"
 _DEFAULT_TONE = "gentle"
+
+# Cap on the number of goals substituted into the prompt's `$goals`
+# slot. Users can have arbitrarily many goals in storage and the UI,
+# but the LLM-facing variable suffix is bounded so per-call token cost
+# stays predictable. The extension hands us goals in
+# most-recently-active-first order (see getActiveGoals); the first N
+# is the right slice.
+_MAX_GOALS_FOR_LLM = 5
 
 log = logging.getLogger(__name__)
 
@@ -214,7 +224,16 @@ class FocusLensClassifier:
         personal_context: str,
         user_profile: Optional[UserProfile] = None,
     ) -> str:
-        goals_formatted = "\n".join("- " + g for g in goals)
+        # Cap the LLM-facing goal list. Users with more than
+        # MAX_GOALS_FOR_LLM goals send only the top N to the LLM —
+        # everything else stays in storage / UI / stats untouched.
+        # The cap is at the prompt boundary on purpose: the extension
+        # already sends `goals` in priority order (most-recently-active
+        # first via getActiveGoals), so slicing here picks up the top
+        # N without re-sorting.  Keeps the variable suffix bounded
+        # regardless of how many goals the user accumulates over time.
+        capped_goals = goals[:_MAX_GOALS_FOR_LLM]
+        goals_formatted = "\n".join("- " + g for g in capped_goals)
         # safe_substitute leaves unknown $name placeholders intact, so an
         # older v2 prompt without $user_name / $tone slots still renders.
         # When the request omits user_profile we fall back to "you" +

@@ -84,6 +84,22 @@ def test_render_prompt_formats_goals_as_bullets(loaded_classifier):
     assert "- c" in rendered
 
 
+def test_render_prompt_caps_goals_at_five_most_recent(loaded_classifier):
+    # The extension may carry more than five active goals; the LLM
+    # variable suffix is bounded by _MAX_GOALS_FOR_LLM (=5). The first
+    # five (most-recently-active per the extension's ordering) make it
+    # through; the rest are silently dropped from the prompt only —
+    # storage and UI are unaffected.
+    goals = [f"goal-{i}" for i in range(1, 9)]  # 8 goals
+    rendered = loaded_classifier._render_prompt(
+        url="u", page_title="t", goals=goals, personal_context=""
+    )
+    for kept in goals[:5]:
+        assert f"- {kept}" in rendered
+    for dropped in goals[5:]:
+        assert f"- {dropped}" not in rendered
+
+
 # ---------------------------------------------------------------------------
 # _call_llm
 # ---------------------------------------------------------------------------
