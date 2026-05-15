@@ -145,11 +145,33 @@
       <section class="main-content" aria-label="Goals">
         <h2>Goals</h2>
         <p class="muted small">
-          Date range is optional. Only active (not completed, in date
-          range) goals are sent to the classifier.
+          Pick at most 5 things that matter today or this week. More goals
+          dilute focus — most teams that ship work on three to five
+          priorities. Date range is optional. Only active (not completed,
+          in date range) goals are sent to the classifier.
         </p>
 
         <div class="goal-add">
+          <!-- Soft cap warning. Hidden by default; options.js toggles
+               it on when the user has ≥5 active goals at the moment
+               they click Add. "Add anyway" honours their choice; the
+               product philosophy is to encourage discipline through UX,
+               not enforce it through hard caps. -->
+          <div
+            id="goalCapWarning"
+            class="goal-cap-warning"
+            role="alert"
+            hidden
+          >
+            <span class="goal-cap-warning-icon" aria-hidden="true">⚠️</span>
+            <span class="goal-cap-warning-text">
+              You have 5 active goals already. The product works best
+              with focused lists. Complete or remove one first, or
+            </span>
+            <button type="button" id="goalCapAddAnyway" class="link">
+              Add anyway
+            </button>
+          </div>
           <input
             id="newGoalText"
             type="text"

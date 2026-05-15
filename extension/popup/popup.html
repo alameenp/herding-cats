@@ -44,6 +44,32 @@
       <span class="schedule-until" id="scheduleIndicatorText"></span>
     </div>
 
+    <!--
+      "Yesterday's progress" review card. Renders once per local-day
+      when the user has ≥1 completed-but-not-deleted goal. Decoration
+      on top of the main state machine — sits above the verdict
+      content. Populated by popup.js renderGoalReviewCard(); rebinds
+      its three action buttons on every render. Defaults hidden so
+      first paint never flashes the card before the storage read
+      resolves.
+    -->
+    <aside id="goal-review-card" class="goal-review-card" hidden>
+      <h2 class="goal-review-title">Yesterday's progress</h2>
+      <ul id="goal-review-list" class="goal-review-list"></ul>
+      <p class="goal-review-cta muted small">
+        Clear them to keep your focus list lean.
+      </p>
+      <div class="goal-review-actions">
+        <button type="button" id="goal-review-clear" class="primary">
+          Clear all
+        </button>
+        <button type="button" id="goal-review-open">Review</button>
+        <button type="button" id="goal-review-snooze" class="link">
+          Remind tomorrow
+        </button>
+      </div>
+    </aside>
+
     <main id="root" class="state-loading">
       <p class="muted" id="loading">Loading...</p>
 

@@ -389,10 +389,61 @@ button.primary:disabled {
 }
 .goal-delete:hover { color: var(--brand-warn); background: transparent; }
 
+.goal-completed {
+  opacity: 0.55;
+}
 .goal-completed .goal-text {
   color: var(--brand-text-muted);
   text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.3);
 }
+/* Small "completed" pill, anchored after the text. The list uses a
+ * grid template, so we can't rely on ::after of the row landing
+ * inline — instead, the pill lives on the .goal-text span so it sits
+ * next to the title, visually grouped with the goal it labels. */
+.goal-completed .goal-text::after {
+  content: "completed";
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--brand-text-muted);
+  margin-left: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--brand-text-muted);
+  vertical-align: middle;
+  text-decoration: none;
+}
+
+/* Soft-cap warning shown when the user tries to add a 6th+ active
+ * goal. Brand-accent left border to read as a warning without going
+ * red (this is a discipline nudge, not an error). */
+.goal-cap-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--brand-surface);
+  border: 1px solid var(--brand-border);
+  border-left: 3px solid var(--brand-accent);
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--brand-text);
+}
+.goal-cap-warning[hidden] { display: none; }
+.goal-cap-warning-icon { font-size: 16px; line-height: 1; }
+.goal-cap-warning-text { flex: 1; line-height: 1.4; }
+#goalCapAddAnyway {
+  background: transparent;
+  border: 0;
+  color: var(--brand-accent);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+#goalCapAddAnyway:hover { text-decoration: underline; }
 
 .goal-row-error {
   grid-column: 1 / -1;

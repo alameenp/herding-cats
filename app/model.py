@@ -36,14 +36,6 @@ _PROMPT_PREFIX_SENTINEL = "$goals"
 _DEFAULT_USER_NAME = "you"
 _DEFAULT_TONE = "gentle"
 
-# Cap on the number of goals substituted into the prompt's `$goals`
-# slot. Users can have arbitrarily many goals in storage and the UI,
-# but the LLM-facing variable suffix is bounded so per-call token cost
-# stays predictable. The extension hands us goals in
-# most-recently-active-first order (see getActiveGoals); the first N
-# is the right slice.
-_MAX_GOALS_FOR_LLM = 5
-
 log = logging.getLogger(__name__)
 
 
@@ -224,16 +216,14 @@ class FocusLensClassifier:
         personal_context: str,
         user_profile: Optional[UserProfile] = None,
     ) -> str:
-        # Cap the LLM-facing goal list. Users with more than
-        # MAX_GOALS_FOR_LLM goals send only the top N to the LLM —
-        # everything else stays in storage / UI / stats untouched.
-        # The cap is at the prompt boundary on purpose: the extension
-        # already sends `goals` in priority order (most-recently-active
-        # first via getActiveGoals), so slicing here picks up the top
-        # N without re-sorting.  Keeps the variable suffix bounded
-        # regardless of how many goals the user accumulates over time.
-        capped_goals = goals[:_MAX_GOALS_FOR_LLM]
-        goals_formatted = "\n".join("- " + g for g in capped_goals)
+        # Goal-list discipline is a UX-side concern, not a hard
+        # backend cap. The extension's onboarding copy nudges users to
+        # 5 priorities and shows a soft warning past that; the
+        # PredictRequest schema's max_length=20 is the only hard
+        # backend ceiling. Pass the full active list through to the
+        # prompt — users with > 5 goals retain agency, and the prompt
+        # cache layer absorbs the small variable-suffix delta.
+        goals_formatted = "\n".join("- " + g for g in goals)
         # safe_substitute leaves unknown $name placeholders intact, so an
         # older v2 prompt without $user_name / $tone slots still renders.
         # When the request omits user_profile we fall back to "you" +

@@ -1,3 +1,9 @@
+import {
+  goalReviewClearAll,
+  goalReviewSnooze,
+  shouldRenderGoalReviewCard,
+  todayLocal,
+} from "../lib/goal-review.js";
 import { Storage } from "../lib/storage.js";
 import {
   _computeNextTransition,
@@ -95,11 +101,93 @@ async function activeTabId() {
   return tabs[0]?.id ?? null;
 }
 
+
+// "Yesterday's progress" review card. Renders when the user has
+// ≥1 completed-but-not-deleted goal AND has not acknowledged the card
+// today (lastGoalReviewDate < today). Three terminal actions:
+//   - Clear all: deletes every completed goal, stamps today.
+//   - Review:    opens options + stamps today.
+//   - Remind tomorrow: stamps today without deleting.
+//
+// Exported (via not-defaultexport — it's at module scope) so the
+// popup tests can drive it directly with a fake storage + injected
+// chrome API stubs. Pure-ish in that sense.
+export async function renderGoalReviewCard(storage, deps = {}) {
+  const root = document.getElementById("goal-review-card");
+  if (!root) return;
+
+  const settings = await storage.getSettings();
+  const today = (deps.today || todayLocal)();
+  const completed = await storage.getCompletedGoals();
+  if (!shouldRenderGoalReviewCard(settings, (completed || []).length, today)) {
+    root.setAttribute("hidden", "");
+    return;
+  }
+
+  // Build the body. We show at most 3 goal lines + a "+N more"
+  // overflow line so the card stays small even after a wins-heavy day.
+  const list = document.getElementById("goal-review-list");
+  if (list) {
+    list.innerHTML = "";
+    const head = completed.slice(0, 3);
+    for (const g of head) {
+      const li = document.createElement("li");
+      li.textContent = "✓ " + g.text;
+      list.appendChild(li);
+    }
+    if (completed.length > head.length) {
+      const li = document.createElement("li");
+      li.className = "goal-review-overflow";
+      li.textContent = `+${completed.length - head.length} more`;
+      list.appendChild(li);
+    }
+  }
+
+  root.removeAttribute("hidden");
+
+  // Re-bind the three action buttons fresh each render so the closure
+  // captures the latest storage / today snapshot. We strip prior
+  // listeners by cloning the node — cheaper than tracking handler refs.
+  const rebind = (id, handler) => {
+    const old = document.getElementById(id);
+    if (!old) return;
+    const fresh = old.cloneNode(true);
+    old.parentNode.replaceChild(fresh, old);
+    fresh.addEventListener("click", handler);
+  };
+
+  rebind("goal-review-clear", async () => {
+    await goalReviewClearAll(storage, today);
+    root.setAttribute("hidden", "");
+  });
+  rebind("goal-review-open", async () => {
+    await goalReviewSnooze(storage, today);
+    const url =
+      (deps.runtimeGetURL ||
+        (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getURL
+          ? chrome.runtime.getURL.bind(chrome.runtime)
+          : (p) => p))(`options/options.html?tab=goals`);
+    const tabsCreate =
+      deps.tabsCreate ||
+      (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.create
+        ? chrome.tabs.create.bind(chrome.tabs)
+        : null);
+    if (tabsCreate) tabsCreate({ url });
+    root.setAttribute("hidden", "");
+  });
+  rebind("goal-review-snooze", async () => {
+    await goalReviewSnooze(storage, today);
+    root.setAttribute("hidden", "");
+  });
+}
+
 async function render(storage) {
   // Schedule indicator runs alongside the main state machine — it's
   // a decoration on top, not part of the state switch — so we fire
-  // it (best-effort) before the early-returns below.
+  // it (best-effort) before the early-returns below. Same story for
+  // the "yesterday's progress" review card.
   renderScheduleIndicator(storage).catch(() => {});
+  renderGoalReviewCard(storage).catch(() => {});
 
   const enabled = await storage.isEnabled();
   document.getElementById("enabled").checked = enabled;

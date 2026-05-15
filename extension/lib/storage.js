@@ -76,6 +76,12 @@ const DEFAULT_SETTINGS = {
   // manually clicked "Summarize my day" by then. Empty string means
   // "use the compile-time default" (AUTO_SUMMARY_DEFAULT_TIME).
   autoSummaryTime: "",
+  // Local-time YYYY-MM-DD the user last acknowledged the popup's
+  // "yesterday's progress" review card — Clear all, Review, or
+  // Remind tomorrow. Null = never. The card only renders when this
+  // date is strictly less than today's YYYY-MM-DD AND the user has
+  // ≥1 completed-but-not-deleted goal.
+  lastGoalReviewDate: null,
 };
 
 // Storage key prefix for the per-day manual/auto summary quota record.
@@ -217,6 +223,31 @@ export class Storage {
   async deleteGoal(goalId) {
     const goals = await this.getGoals();
     const next = goals.filter((g) => g.id !== goalId);
+    await this.setGoals(next);
+    return next;
+  }
+
+  // Goals the user marked complete but hasn't cleaned up yet. Drives
+  // the popup's "yesterday's progress" review card. Returns them in
+  // most-recently-completed-first order so the card can show the
+  // freshest wins at the top of the list.
+  async getCompletedGoals() {
+    const goals = await this.getGoals();
+    return goals
+      .filter((g) => Boolean(g.completedAt))
+      .sort((a, b) => {
+        const aT = a.completedAt || "";
+        const bT = b.completedAt || "";
+        return bT.localeCompare(aT);
+      });
+  }
+
+  // Bulk-delete all completed goals — the "Clear all" action on the
+  // morning review card. Active goals (`completedAt: null`) are kept
+  // untouched.
+  async deleteCompletedGoals() {
+    const goals = await this.getGoals();
+    const next = goals.filter((g) => !g.completedAt);
     await this.setGoals(next);
     return next;
   }
