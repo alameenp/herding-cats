@@ -784,3 +784,94 @@ The bug reports that motivated v6 are real (the user observed them), but they ma
 **Decision: PROMOTE v6** in a follow-up PR. This PR ships only the prompt + dataset + tests + RESULTS.md update; `scripts/deploy.sh` and `app/config.py` are untouched. A human reviewer's manual flip is the gating step before production sees v6.
 
 To promote: edit `scripts/deploy.sh` and set `PROMPT_VERSION=v6_with_nudge` + `PROMPT_PATH=prompts/classify_v6_with_nudge.txt`; CD picks up the merge.
+
+---
+
+## Round 6 (2026-05-16) — v4_with_nudge vs v6_with_nudge on Flash-Lite (isolates the prompt change)
+
+**Headline: v6 fixes the user-reported regression cases on Flash-Lite (Wikipedia + YouTube search → PRODUCTIVE), but introduces unacceptable collateral regressions on three other slices. Recommendation C — do NOT ship v6 on Flash-Lite; tighten v6's new sections OR ship v6 on Flash (Round 5 already validated v6 × Flash).**
+
+### Motivation
+
+A user-reported screenshot showed Flash-Lite + v4_with_nudge classifying a YouTube neural-networks video as UNPRODUCTIVE with reasoning that explicitly acknowledged the topic overlap with the user's "study for deep learning exam" goal. Two competing hypotheses for the production bug:
+
+- **A: prompt-bug.** v4's hostname-first DECISION PROCEDURE has no rule for multi-purpose hosts where the topic signal lives in URL path/query/title. v6's new TOPIC-BEARING URL PATTERNS section + REFERENCE / KNOWLEDGE category specifically address this.
+- **B: model-capacity bug.** Flash-Lite is too small to follow the topic-bearing rule reliably even when the prompt spells it out.
+
+Round 6 isolates the prompt change: same model (`gemini-2.5-flash-lite`), same dataset (192 records, same ones Round 5 used), only the prompt swaps.
+
+### Setup
+
+- Dataset: 192 records (round-1 + round-2 + round-4 + round-5 additions).
+- LLM: `gemini-2.5-flash-lite` for both runs, temperature 0.0, `GEMINI_USE_CONTEXT_CACHING=true` (matches production).
+- Two head-to-head runs were performed earlier in the session; this Round documents the comparison + a per-URL spot-check on the two user-reported regression URLs.
+
+### Headline numbers
+
+| | v4_with_nudge × Flash-Lite | v6_with_nudge × Flash-Lite | Δ |
+|---|---:|---:|---:|
+| n | 191 (1 parse fail) | 192 | — |
+| Overall accuracy | **85.3%** | 81.8% | **−3.5 pp** ✗ |
+| Macro F1 | 0.621 | 0.581 | −0.040 |
+
+### Per-slice accuracy
+
+| Slice | n | v4 × Lite | v6 × Lite | Δ |
+|---|---:|---:|---:|---:|
+| `clear_productive` | 30 | 100.0% | 100.0% | +0.0 |
+| `clear_unproductive` | 35 | 91.4% | 82.9% | **−8.5** ✗ |
+| `borderline` | 30 | 66.7% | 56.7% | **−10.0** ✗ |
+| `goal_dependent` | 37 | 75.0% | 73.0% | −2.0 |
+| `niche_domain` | 30 | 86.7% | 86.7% | +0.0 |
+| `essential_long_tail` | 16 | 100.0% | 93.8% | **−6.2** ✗ |
+| **`reference_knowledge`** | 7 | 71.4% | **85.7%** | **+14.3** ✓ |
+| `topic_bearing_url` | 7 | 100.0% | 100.0% | +0.0 |
+
+### Per-URL spot check (the two user-reported regression cases)
+
+Direct classifier call, `gemini-2.5-flash-lite`, caching ON, fresh provider per prompt so the cached prefix re-keys correctly:
+
+| URL | Goal | Ground truth | v4 × Lite | v6 × Lite |
+|---|---|---|---|---|
+| `https://en.wikipedia.org/wiki/Deep_learning` | "Study for deep learning exam" | PRODUCTIVE | **NEUTRAL** (conf 0.70) | **PRODUCTIVE** (conf 0.95) ✓ |
+| `https://www.youtube.com/results?search_query=linear+algebra` | "Study linear algebra" | PRODUCTIVE | **NEUTRAL** (conf 0.70) | **PRODUCTIVE** (conf 0.90) ✓ |
+
+v6's REFERENCE / KNOWLEDGE category + TOPIC-BEARING URL PATTERNS section successfully flips both cases on the smaller model.
+
+### Hypothesis verdict
+
+**Hypothesis A (prompt-bug) is confirmed.** v6 on the same Flash-Lite model fully fixes the regression cases. The model can follow the new topic-bearing rules when the prompt teaches them explicitly.
+
+But Hypothesis A's win comes with cost: v6 also regresses three unrelated slices (`borderline`, `clear_unproductive`, `essential_long_tail`) past the 4-pp gate. The new prompt content that helps Wikipedia/YouTube is bleeding into adjacent decisions where Flash-Lite was previously getting things right with v4's simpler structure.
+
+### Promotion decision
+
+Per the prompt-#09 decision matrix:
+
+| Recommendation | Triggered? | Why |
+|---|---|---|
+| (A) Ship v6 alone | No | Overall regresses 3.5 pp (gate ≤2); 3 slices regress >4 pp |
+| (B) Ship v6 + Flash | Partial | The "still misclassifies on Lite" condition fails — v6 DOES fix the regression cases on Lite. But the collateral damage means Lite isn't the right model regardless of prompt. |
+| **(C) Do NOT ship v6; investigate** | **Yes** | Overall + 3 slices regress past gate. The signal is real (v6 fixes the targeted cases) but the prompt has bled. |
+| (D) v6 unchanged + Flash bottleneck | No | v6 has clear effect (both + and −); model isn't a no-op limiter. |
+
+**Recommendation: (C) Do NOT ship v6 on Flash-Lite.** Two next-step options:
+
+1. **Tighten v6 for Flash-Lite.** The new sections are too aggressive for the small model on `borderline` and `clear_unproductive`. A separate PR would narrow the TOPIC-BEARING URL PATTERNS section (e.g., remove the Twitter/Medium entries which are the likely over-promoters; keep YouTube + Wikipedia + Reddit), re-run Round 6.
+2. **Ship v6 on Flash instead.** Round 5 (earlier in this file) already validated v6 × Flash at 82.8% with zero slice regressions and the same +14.3 pp on `reference_knowledge`. This means a separate cost-bearing PR (#08-style) to switch `GEMINI_MODEL_PREDICT=""` so /predict uses Flash. ~4× per-call cost increase vs current Flash-Lite, but accuracy holds AND the user-facing bug is fixed.
+
+### What this PR ships
+
+This is a **documentation-only** PR. Zero production behavior change.
+
+- `eval/RESULTS.md` gains this Round 6 section.
+- `scripts/deploy.sh`: **unchanged**.
+- `app/config.py`: **unchanged**.
+- Prompts and application code: **unchanged**.
+
+The maintainer's post-merge path depends on which next-step option is chosen — neither auto-merges anything to production.
+
+### Caveats
+
+- **Stale cache hypothesis NOT investigated here.** A separate concern raised in the same session: whether the production "wrong classifications" the user sees may come from `chrome.storage.local` cache hits (30-min TTL, keyed by canonical URL) rather than fresh /predict calls. If goal changes / deploys don't invalidate the cache, fixing the prompt or model won't fix what the user is observing. Worth verifying before either next-step option lands.
+- **n discrepancy (191 vs 192):** v4 × Flash-Lite had 1 parse failure (the harness drops un-JSON-able responses from the per-class denominator). v6 had 0 parse failures.
