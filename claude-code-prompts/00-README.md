@@ -1,0 +1,69 @@
+# Claude Code Prompt Queue — Pre-Demo Fixes
+
+Generated from `AUDIT_REPORT.md` on 2026-05-15. Demo is 2026-05-18.
+
+## How to use this queue
+
+Each numbered file in this directory is a self-contained prompt for a fresh Claude Code session. Workflow:
+
+1. Open `01-...md`. Paste its contents into a fresh Claude Code session.
+2. Review the resulting PR. Merge or send back for revision.
+3. Open `02-...md`. Repeat.
+
+Prompts are independent unless an "## Step 0 — Verify pre-conditions" block says otherwise.
+
+## Queue order (impact-to-effort)
+
+| # | File | Severity | Audit finding | Est. effort |
+|---|------|----------|---------------|-------------|
+| 01 | `01-fix-privacy-url-logging.md` | Critical | P-1, `app/main.py:236-241` | 30 min |
+| 02 | `02-fix-page-title-fallback.md` | Critical | C1-1, `extension/service_worker.js:996` | 30 min |
+| 03 | `03-fix-mlflow-model-name.md` | High | C8-1, `app/mlflow_logger.py:67` + `app/model.py:333-352` | 45 min |
+| 04 | `04-fix-event-write-validation.md` | High | C1-3 + part of C7-1, `extension/lib/storage.js:131-138` | 90 min |
+| 05 | `05-fix-page-title-cap-unification.md` | High | C2-1, three-way cap mismatch | 45 min |
+| 06 | `06-fix-recent-events-tolerance.md` | High | C1-2, `app/schemas.py:59-62` | 45 min |
+| 07 | `07-prompt-v6-reference-knowledge.md` | High (accuracy, not audit) | User-reported: Wikipedia + YouTube misclassifications | 90 min (eval-gated) |
+
+**Total estimated time:** ~5-6 hours of focused Claude Code work.
+
+## Demo-day priority cut
+
+If only three fixes ship before May 18, ship **01, 02, 03** — those are the ones a demo audience or post-demo investigator would notice. 04-06 close the same class of bug but the demo experience doesn't depend on them. 07 fixes user-reported accuracy gaps; whether it ships before demo depends on the eval gate.
+
+## Items flagged as project-shaped, NOT in queue
+
+Audit's prioritized item #10 (C7-1 — generalize storage-write serialization across all 7+ call sites) was tagged 1-2 hr in the report, but the realistic surface area is broader:
+
+- 4 modules with the same get-modify-write pattern
+- Different consistency requirements per call site (events are FIFO; cache is keyed; goals are validated)
+- The right primitive (per-key promise chain vs. a `chrome.storage.local` wrapper vs. mutex util) is a design decision
+
+**Recommendation:** Do prompt #04 (events-only) for the demo because it lands the highest-frequency race. Defer broader serialization to a post-demo design pass.
+
+## Items deferred to follow-up queue (Medium/Low — not written yet)
+
+These are real one-PR fixes but lower demo-day risk:
+
+- C6-1 — Replace `await sleep(NUDGE_DELAY_MS)` with `chrome.alarms` in `extension/lib/nudge.js:220`. ~60 min.
+- C4-1 — Defensive `getattr` around `resp.text` in `app/llm/gemini.py:204`. ~30 min.
+- C8-3 — Reconcile `PROMPT_VERSION` code default vs deployed value. ~20 min.
+- C8-2 — Consolidate the duplicated `_active_model_name`. ~30 min. Best done alongside or right after #03.
+- C8-4 — CI check that `glossary_popup.js` inline copies match `lib/glossary.js`. ~45 min.
+- Dead-code sweep — `glossary_popup.js:1179-1196`. ~20 min.
+
+## ⚠️ Commit these immediately
+
+These files were lost once already when a branch switch (likely via a GUI's "discard all changes") wiped untracked files. To prevent recurrence:
+
+```
+git add AUDIT_REPORT.md claude-code-prompts/
+git commit -m "Add pre-demo audit report and Claude Code prompt queue"
+```
+
+Push to a branch. Or at minimum, copy outside the repo until they're committed.
+
+## Notes for whoever picks this up after merge of the top 6
+
+The audit report's "What I deliberately did NOT recommend" list still holds. Don't get talked into rewrites, TypeScript migrations, or `service_worker.js` restructures before the demo.
+
+If a Claude Code session produces a PR that exceeds 400 lines of diff, push back — that's the signal the prompt was too broad.
