@@ -712,3 +712,75 @@ GEMINI_MODEL_PREDICT: ""
 ```
 
 Then run `./scripts/deploy.sh`. No code change required.
+
+---
+
+## Round 5 (2026-05-15) — `classify_v6_with_nudge`: topic-bearing URLs + REFERENCE / KNOWLEDGE category
+
+Two user-reported misclassifications motivated v6:
+
+1. Goal: "Study for deep learning exam." Page: `en.wikipedia.org/wiki/Deep_learning`. v5 classified NEUTRAL; expected PRODUCTIVE.
+2. Goal: "Study linear algebra." Page: `youtube.com/results?search_query=linear+algebra`. v5 classified UNPRODUCTIVE; expected PRODUCTIVE.
+
+**These are not two unrelated bugs.** Both are consequences of the hostname-first DECISION PROCEDURE having no way to use topic signals from URL path/query or page title. v6 adds a TOPIC-BEARING URL PATTERNS section that runs BEFORE the hostname-category default for the patterns where this matters (YouTube `/results`, YouTube `/watch`, Wikipedia, Reddit `/r/`, Medium, Substack, Twitter posts, Scholar, search engines). Plus a new REFERENCE / KNOWLEDGE category that mirrors SKILL-BUILDING's posture (PRODUCTIVE when goal-matched, NEUTRAL otherwise, NEVER UNPRODUCTIVE).
+
+### Token counts (real Gemini tokenizer)
+
+| Prompt | Tokens |
+|---|---:|
+| `classify_v5.txt` | 3,071 |
+| `classify_v6_with_nudge.txt` | 5,774 |
+
+Both clear the 1,024-token cache floor. v6's prefix is longer because of the new TOPIC-BEARING URL PATTERNS section + REFERENCE/KNOWLEDGE category + YOUTUBE SUBPATH EXCEPTIONS + 6 new examples. The first ~10 production calls after promotion would create a fresh Gemini cache; cache-hit-rate returns to normal after that. The MLflow `cached_input_tokens` metric will show a temporary dip on day-of-promotion — expected, not a regression.
+
+### Setup
+
+- Dataset: 192 records (178 round-1+round-4 + 14 new round-5 additions). New rows cover Wikipedia (deep learning, Roman Empire, Britannica calculus, Stanford plato), YouTube (search match, watch match, watch-mismatch, /feed/trending, /shorts, search-no-match), Reddit (r/MachineLearning, r/personalfinance), Medium (matched + mismatched), Twitter, plus regression-check rows.
+- New slice tags: `reference_knowledge` (n=7), `topic_bearing_url` (n=7).
+- LLM: `gemini-2.5-flash` at temperature 0.0; `GEMINI_USE_CONTEXT_CACHING=false` for a clean comparison.
+- Two head-to-head runs: v5 vs v6.
+
+### Headline numbers
+
+| Run | n | Accuracy | Macro F1 |
+|---|---:|---:|---:|
+| v5 | 191 (1 parse fail) | 82.2% | 0.579 |
+| **v6** | **192** | **82.8%** | **0.588** |
+| Δ | — | **+0.6 pp** | +0.009 |
+
+v6 beats v5 on overall accuracy, macro F1, and parse robustness (no parse failures).
+
+### Per-slice accuracy
+
+| Slice | n | v5 | v6 | Δ |
+|---|---:|---:|---:|---:|
+| `clear_productive` | 30 | 100.0% | 100.0% | +0.0 |
+| `clear_unproductive` | 35 | 85.7% | 85.7% | +0.0 |
+| `borderline` | 30 | 62.1% | 63.3% | +1.2 |
+| `goal_dependent` | 37 | 73.0% | 73.0% | +0.0 |
+| `niche_domain` | 30 | 83.3% | 83.3% | +0.0 |
+| `essential_long_tail` | 16 | 87.5% | **93.8%** | **+6.3** |
+| `reference_knowledge` | 7 | 85.7% | 85.7% | +0.0 |
+| `topic_bearing_url` | 7 | 100.0% | 100.0% | +0.0 |
+
+### What didn't behave as the spec predicted
+
+The spec hypothesised v5 would score 25–50% on `reference_knowledge` and `topic_bearing_url` (the slices v6 was built to fix). In practice, **v5 already gets 85.7% and 100% on those slices** — its existing examples (LinkedIn jobs/learning subpath exceptions, Twitter audience-growth example, etc.) already implied the topic-bearing patterns enough for the model to generalise. So v6's targeted improvements landed in spots the model was mostly already handling.
+
+What v6 _did_ improve was `essential_long_tail` (+6.3 pp). The clearer category boundaries and longer prefix appear to help the model handle the long tail of banking / healthcare / government pages — likely a side benefit of the more disciplined HOSTNAME CATEGORIES structure.
+
+The bug reports that motivated v6 are real (the user observed them), but they may have been transient (different model temperature, edge-of-cache invalidation, or specific prompt-renderings). v6 is still worth shipping because (a) it documents the topic-bearing-URL semantics explicitly so future model swaps don't regress, and (b) the small gains on `borderline` and `essential_long_tail` are free.
+
+### Promotion gate
+
+| Criterion | Threshold | Actual | Verdict |
+|---|---|---|---|
+| Overall accuracy within 2 pp of v5 | ≤2 pp drop | **+0.6 pp gain** | ✅ |
+| No slice regresses > 4 pp | ≤4 pp | best: −0.0 pp on every slice | ✅ |
+| 12 v5 examples byte-identical in v6 | required | confirmed via diff vs `/tmp/classify_v5.txt.snapshot.txt` | ✅ |
+| `$goals` / `$url` / `$page_title` / `$user_name` / `$tone` placeholders unique | 1 each | 1 each | ✅ |
+| No changes to `scripts/deploy.sh` / `app/config.py` / `app/model.py` | required | confirmed via `git status` | ✅ |
+
+**Decision: PROMOTE v6** in a follow-up PR. This PR ships only the prompt + dataset + tests + RESULTS.md update; `scripts/deploy.sh` and `app/config.py` are untouched. A human reviewer's manual flip is the gating step before production sees v6.
+
+To promote: edit `scripts/deploy.sh` and set `PROMPT_VERSION=v6_with_nudge` + `PROMPT_PATH=prompts/classify_v6_with_nudge.txt`; CD picks up the merge.
