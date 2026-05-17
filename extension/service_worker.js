@@ -264,6 +264,44 @@ function _hostnameOf(url) {
 //   * "cooldown_skip"  — in cooldown but the per-domain frequency
 //                         throttle blocked the extra nudge (no-op)
 //
+// Pure: derive the effective classification given strict-mode state.
+//
+// In strict mode, NEUTRAL pages that are `is_distracting` AND not
+// `is_essential` get promoted to UNPRODUCTIVE behaviour — the user
+// explicitly asked for tight focus, and mild-drift surfaces (news
+// scroll, casual social, algorithmic feeds without a clear goal
+// mismatch) should still trigger the nudge / redirect path.
+//
+// Essential services are NEVER promoted (banking and healthcare stay
+// NEUTRAL even in strict mode). PRODUCTIVE pages are never promoted;
+// they're the user's goal-aligned activity. Outside strict mode the
+// classification passes through unchanged.
+//
+// Exported so the test suite can drive it directly without a chrome.*
+// runtime.
+export function effectiveClassification(result, strictModeEnabled) {
+  if (!result) return null;
+  if (!strictModeEnabled) return result.classification;
+  if (
+    result.classification === "NEUTRAL" &&
+    result.is_distracting === true &&
+    result.is_essential !== true
+  ) {
+    return "UNPRODUCTIVE";
+  }
+  return result.classification;
+}
+
+// Generic fallback nudge text for the strict-mode cooldown path when
+// a NEUTRAL page was promoted to UNPRODUCTIVE behaviour. Promoted
+// pages have `result.nudge: null` (the LLM only writes nudges for
+// classifications that were UNPRODUCTIVE before promotion). The
+// fallback is intentionally tone-neutral; if we wanted per-tone
+// variants later, this is the call site to extend.
+function _strictModeFallbackNudge() {
+  return "Strict mode is on — close this and get back to your goals.";
+}
+
 // Exported so tests can drive it directly without standing up a full
 // chrome.* environment via the deps injection pattern.
 export async function maybeHandleStrictMode(
@@ -280,7 +318,14 @@ export async function maybeHandleStrictMode(
   // here; the static essential filter short-circuited even earlier in
   // handleTabUpdate, so by the time we reach this code path the page
   // wasn't on the static list.
-  if (!result || result.classification !== "UNPRODUCTIVE") {
+  //
+  // The gate now reads the EFFECTIVE classification — strict mode
+  // promotes NEUTRAL+is_distracting pages to UNPRODUCTIVE so they hit
+  // the same nudge / redirect path. Without promotion, mild-drift
+  // surfaces like news.ycombinator.com slid through strict mode
+  // silently.
+  const effectiveCls = effectiveClassification(result, true);
+  if (effectiveCls !== "UNPRODUCTIVE") {
     return { handled: false, action: "noop" };
   }
   if (result.is_essential) return { handled: false, action: "noop" };
@@ -300,17 +345,21 @@ export async function maybeHandleStrictMode(
     if (now - lastNudge <= settings.strictModeNudgeFrequencyMs) {
       return { handled: true, action: "cooldown_skip" };
     }
-    if (result.nudge) {
-      const nudgeDeps = { ...(deps.nudgeDeps || {}), ignoreDomainThrottle: true };
-      // Don't await — same rationale as the regular fireNudge call.
-      fireNudge(
-        storage,
-        { tabId, url: tab.url, title: tab.title || "", nudge: result.nudge },
-        nudgeDeps,
-      ).catch((err) => {
-        console.warn("[herding-cats] strict-mode cooldown nudge failed", err);
-      });
-    }
+    // Strict-mode-promoted NEUTRAL pages have `result.nudge: null` (the
+    // backend only generates nudges for pages classified UNPRODUCTIVE
+    // before promotion). Fall back to a generic line so the cooldown
+    // nudge still fires for those — silence on a promoted page would
+    // defeat the point of promotion.
+    const nudgeText = result.nudge || _strictModeFallbackNudge();
+    const nudgeDeps = { ...(deps.nudgeDeps || {}), ignoreDomainThrottle: true };
+    // Don't await — same rationale as the regular fireNudge call.
+    fireNudge(
+      storage,
+      { tabId, url: tab.url, title: tab.title || "", nudge: nudgeText },
+      nudgeDeps,
+    ).catch((err) => {
+      console.warn("[herding-cats] strict-mode cooldown nudge failed", err);
+    });
     await storage.set(lastNudgeKey, now);
     return { handled: true, action: "cooldown_nudge" };
   }
@@ -997,6 +1046,7 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
       classification: result.classification,
       reasoning: result.reason,
       timestamp: new Date().toISOString(),
+      is_distracting: Boolean(result.is_distracting),
     });
 
     if (typeof chrome !== "undefined" && chrome.action && chrome.action.setBadgeText) {

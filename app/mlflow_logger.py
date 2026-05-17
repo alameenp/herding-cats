@@ -91,6 +91,11 @@ def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
                     # tag values must be strings).
                     "is_essential": str(bool(output.get("is_essential", False))).lower(),
                     "essentiality_source": output.get("essentiality_source") or "none",
+                    # Orthogonal boolean — distraction quality of the
+                    # page regardless of classification. Boolean only,
+                    # no user content; same privacy posture as the
+                    # essentiality flags above.
+                    "is_distracting": str(bool(output.get("is_distracting", False))).lower(),
                 }
             )
             mlflow.log_metrics(
