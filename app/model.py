@@ -74,6 +74,15 @@ def _normalize(parsed: dict) -> dict:
     # a valid response. essentiality_source is None unless the LLM
     # actually said is_essential=true.
     is_essential = bool(parsed.get("is_essential", False))
+    # Orthogonal signal: does this page have a distraction quality
+    # (social media feed, news doomscroll, infinite-scroll content)?
+    # A PRODUCTIVE page is never is_distracting by definition — the
+    # user is being served, not pulled away — so we force the value
+    # to False in that branch even if a confused LLM emits something
+    # contradictory. Defaults to False on old prompts that omit it.
+    is_distracting = bool(parsed.get("is_distracting", False))
+    if classification == Classification.PRODUCTIVE.value:
+        is_distracting = False
     # Nudge is only meaningful for UNPRODUCTIVE classifications. We don't
     # nudge on goal-aligned (PRODUCTIVE) or normal-admin (NEUTRAL) pages,
     # so we strip any nudge the LLM produces in those cases — even a
@@ -93,6 +102,7 @@ def _normalize(parsed: dict) -> dict:
         "reason": str(parsed.get("reason", "")).strip(),
         "is_essential": is_essential,
         "essentiality_source": "llm" if is_essential else None,
+        "is_distracting": is_distracting,
         "nudge": nudge,
         "prompt_version": settings.PROMPT_VERSION,
     }
@@ -298,6 +308,7 @@ class FocusLensClassifier:
                 "reason": f"classifier_error: {type(e).__name__}",
                 "is_essential": False,
                 "essentiality_source": None,
+                "is_distracting": False,
                 "nudge": None,
                 "prompt_version": settings.PROMPT_VERSION,
             }

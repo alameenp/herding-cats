@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  effectiveClassification,
   handleTabUpdate,
   maybeHandleStrictMode,
 } from "../service_worker.js";
@@ -252,5 +253,75 @@ describe("handleTabUpdate × strict mode", () => {
     expect(tabsUpdate).toHaveBeenCalledTimes(1);
     expect(tabsUpdate.mock.calls[0][0]).toBe(9);
     expect(tabsUpdate.mock.calls[0][1].url).toContain("strict/strict.html");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// effectiveClassification — pure helper. Strict-mode promotion of NEUTRAL
+// pages with is_distracting=true to UNPRODUCTIVE behaviour. Essentials and
+// PRODUCTIVE never promote.
+// ---------------------------------------------------------------------------
+
+describe("effectiveClassification", () => {
+  it("promotes NEUTRAL+is_distracting to UNPRODUCTIVE when strict mode is on", () => {
+    expect(
+      effectiveClassification(
+        { classification: "NEUTRAL", is_distracting: true, is_essential: false },
+        true,
+      ),
+    ).toBe("UNPRODUCTIVE");
+  });
+
+  it("does NOT promote when strict mode is off", () => {
+    expect(
+      effectiveClassification(
+        { classification: "NEUTRAL", is_distracting: true, is_essential: false },
+        false,
+      ),
+    ).toBe("NEUTRAL");
+  });
+
+  it("does NOT promote when is_essential=true (banking / healthcare exemption)", () => {
+    expect(
+      effectiveClassification(
+        { classification: "NEUTRAL", is_distracting: true, is_essential: true },
+        true,
+      ),
+    ).toBe("NEUTRAL");
+  });
+
+  it("does NOT promote PRODUCTIVE pages even in strict mode", () => {
+    expect(
+      effectiveClassification(
+        { classification: "PRODUCTIVE", is_distracting: false, is_essential: false },
+        true,
+      ),
+    ).toBe("PRODUCTIVE");
+  });
+
+  it("preserves existing UNPRODUCTIVE classification (no double-promotion)", () => {
+    expect(
+      effectiveClassification(
+        { classification: "UNPRODUCTIVE", is_distracting: true, is_essential: false },
+        true,
+      ),
+    ).toBe("UNPRODUCTIVE");
+  });
+
+  it("does NOT promote NEUTRAL+is_distracting=false (wholesome ambient)", () => {
+    // Gmail, calendar, banking page when no goal-match — even in strict
+    // mode this should stay NEUTRAL because the page lacks distraction
+    // quality.
+    expect(
+      effectiveClassification(
+        { classification: "NEUTRAL", is_distracting: false, is_essential: false },
+        true,
+      ),
+    ).toBe("NEUTRAL");
+  });
+
+  it("returns null when result is null/undefined (defensive)", () => {
+    expect(effectiveClassification(null, true)).toBeNull();
+    expect(effectiveClassification(undefined, true)).toBeNull();
   });
 });

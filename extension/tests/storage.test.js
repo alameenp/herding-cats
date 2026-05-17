@@ -70,6 +70,33 @@ describe("Storage", () => {
     expect(events[events.length - 1].url).toBe(`u${MAX_EVENTS + 24}`);
   });
 
+  it("addEvent persists is_distracting through the round-trip", async () => {
+    await storage.addEvent({
+      url: "u1",
+      classification: "NEUTRAL",
+      is_distracting: true,
+    });
+    const events = await storage.getEvents();
+    expect(events[0].is_distracting).toBe(true);
+  });
+
+  it("getEvents defaults is_distracting=false on records that pre-date the field", async () => {
+    // Simulate an old event written before is_distracting shipped:
+    // bypass addEvent and write the raw event directly under KEYS.EVENTS.
+    await storage.set("events", [
+      {
+        url: "u_old",
+        classification: "UNPRODUCTIVE",
+        // is_distracting field missing entirely
+      },
+    ]);
+    const events = await storage.getEvents();
+    expect(events[0].is_distracting).toBe(false);
+    // Original fields are preserved.
+    expect(events[0].url).toBe("u_old");
+    expect(events[0].classification).toBe("UNPRODUCTIVE");
+  });
+
   it("settings round-trip merges with defaults", async () => {
     await storage.setSettings({ backendUrl: "https://x.example" });
     const s = await storage.getSettings();

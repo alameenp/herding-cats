@@ -303,6 +303,7 @@ def predict(
         prompt_version=result["prompt_version"],
         is_essential=result.get("is_essential", False),
         essentiality_source=result.get("essentiality_source"),
+        is_distracting=result.get("is_distracting", False),
         nudge=result.get("nudge"),
     )
 

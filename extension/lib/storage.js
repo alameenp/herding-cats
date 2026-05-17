@@ -84,6 +84,20 @@ const DEFAULT_SETTINGS = {
   lastGoalReviewDate: null,
 };
 
+// Normalise a single stored-event record. Defaults missing fields so
+// downstream consumers can treat the shape as always-complete.
+// `is_distracting` was added post-launch (see PR #97); rows from
+// before that point come back as `false` here on read AND on write
+// through addEvent. Defensive `!= null` guard preserves an explicit
+// `false` written by the caller.
+function _normalizeEventShape(event) {
+  if (!event || typeof event !== "object") return event;
+  if (event.is_distracting == null) {
+    return { ...event, is_distracting: false };
+  }
+  return { ...event, is_distracting: Boolean(event.is_distracting) };
+}
+
 // Storage key prefix for the per-day manual/auto summary quota record.
 // Shape: { used: int, manual: int, auto: int } — see getSummaryQuota.
 const SUMMARY_QUOTA_PREFIX = "summary_quota_";
@@ -131,12 +145,20 @@ export class Storage {
   }
 
   async getEvents() {
-    return await this.get(KEYS.EVENTS, []);
+    const raw = await this.get(KEYS.EVENTS, []);
+    // Read-side sanitisation: older events (written before the
+    // `is_distracting` field shipped on PredictResponse) didn't store
+    // the boolean. Default to false so downstream consumers can treat
+    // the field as always-present. We deliberately do NOT write the
+    // normalised array back here — it'd cause a chrome.storage.set on
+    // every popup open. Old entries pick up the default field on the
+    // next write through addEvent below.
+    return (raw || []).map(_normalizeEventShape);
   }
 
   async addEvent(event) {
     const events = await this.getEvents();
-    events.push(event);
+    events.push(_normalizeEventShape(event));
     // Cap oldest-out so the array never grows unbounded.
     while (events.length > MAX_EVENTS) events.shift();
     await this.set(KEYS.EVENTS, events);
