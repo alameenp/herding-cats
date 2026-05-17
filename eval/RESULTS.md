@@ -875,3 +875,95 @@ The maintainer's post-merge path depends on which next-step option is chosen —
 
 - **Stale cache hypothesis NOT investigated here.** A separate concern raised in the same session: whether the production "wrong classifications" the user sees may come from `chrome.storage.local` cache hits (30-min TTL, keyed by canonical URL) rather than fresh /predict calls. If goal changes / deploys don't invalidate the cache, fixing the prompt or model won't fix what the user is observing. Worth verifying before either next-step option lands.
 - **n discrepancy (191 vs 192):** v4 × Flash-Lite had 1 parse failure (the harness drops un-JSON-able responses from the per-class denominator). v6 had 0 parse failures.
+
+---
+
+## Round 7 (2026-05-16) — v7 productivity-first DECISION PROCEDURE vs v4_with_nudge on Flash-Lite
+
+**Headline: v7 fixes the two user-reported regression URLs on Flash-Lite, but its productivity-first reordering catastrophically destroys the `clear_unproductive` slice (-48.5 pp from 91.4% to 42.9%). Recommendation C — do NOT ship; iterate.**
+
+### Motivation
+
+The user-reported production failure was Flash-Lite + v4_with_nudge classifying a YouTube neural-networks video as UNPRODUCTIVE with reasoning that explicitly acknowledged the topic overlap but overrode it because of YouTube's hostname-category default. Both v4 (hostname-first) and v6 (topic-bearing-then-hostname-spine) share the same structural bias toward hostname-default verdicts.
+
+v7's design hypothesis: restructure the DECISION PROCEDURE to be **productivity-first**, with hostname as one of three signals (not a gate). Drop the SOCIAL MEDIA / SKILL-BUILDING heuristic blocks from v5/v6 (suspected loss drivers on the `goal_dependent` slice).
+
+### Methodology
+
+- Dataset: 192 records (round-1 + round-2 + round-4 + round-5 additions).
+- LLM: `gemini-2.5-flash-lite` for both runs, temperature 0.0, `GEMINI_USE_CONTEXT_CACHING=true` (matches production).
+- Only the prompt swaps; everything else held constant.
+- v4_with_nudge.txt is preserved byte-identical (verified via diff vs `/tmp/classify_v4_with_nudge.txt.snapshot`).
+
+### Headline numbers
+
+| | v4_with_nudge × Flash-Lite | v7_with_nudge × Flash-Lite | Δ |
+|---|---:|---:|---:|
+| Overall accuracy | **84.9%** | 75.5% | **−9.4 pp ✗** |
+| Macro F1 | 0.617 | 0.510 | −0.107 |
+| n | 192 | 192 | — |
+
+UNPRODUCTIVE class recall: **0.750 → 0.365** (-51% relative). The new procedure systematically under-classifies UNPRODUCTIVE pages.
+
+### Per-slice accuracy
+
+| Slice | n | v4 × Lite | v7 × Lite | Δ |
+|---|---:|---:|---:|---:|
+| `clear_productive` | 30 | 100.0% | 100.0% | +0.0 |
+| `clear_unproductive` | 35 | **91.4%** | **42.9%** | **−48.5** ✗✗✗ |
+| `borderline` | 30 | 66.7% | 60.0% | −6.7 |
+| `goal_dependent` | 37 | 73.0% | 70.3% | −2.7 |
+| `niche_domain` | 30 | 86.7% | 90.0% | +3.3 |
+| `essential_long_tail` | 16 | 100.0% | 100.0% | +0.0 |
+| **`reference_knowledge`** | 7 | 71.4% | **85.7%** | **+14.3** ✓ |
+| `topic_bearing_url` | 7 | 100.0% | 100.0% | +0.0 |
+
+### Per-URL spot check (the two user-reported regression URLs)
+
+| URL | Goal | Ground truth | v4 × Lite | v7 × Lite |
+|---|---|---|---|---|
+| `wikipedia.org/wiki/Deep_learning` | "Study for deep learning exam" | PRODUCTIVE | **NEUTRAL** (0.70) | **PRODUCTIVE** (0.95) ✓ |
+| `youtube.com/results?search_query=linear+algebra` | "Study linear algebra" | PRODUCTIVE | **NEUTRAL** (0.70) | **PRODUCTIVE** (0.90) ✓ |
+
+v7 DOES fix both user-reported cases on the same Flash-Lite model. The targeted improvement works — but at unacceptable collateral cost on the rest of the dataset.
+
+### Root cause analysis
+
+The Step 2 "PRODUCTIVITY CHECK" body lists multiple "Examples of direct service" patterns — page title overlap, URL path overlap, hostname-as-medium — and explicitly tells the model NOT to short-circuit on hostname category. On Flash-Lite, the model interprets this aggressively: any signal that touches a goal topic, however thin, becomes "direct service" and the page promotes to PRODUCTIVE. The over-promotion guard (Example 16, casual tweet) is one example against a much longer list of promote-this examples — not enough leverage.
+
+The Step 3 "UNPRODUCTIVITY CHECK" enumerates specific distraction surfaces (Twitter /home, Facebook /feed, Instagram /, TikTok /, ...) and stops. The long tail of clearly UNPRODUCTIVE pages (TikTok videos, Reddit non-funny subreddits, generic streaming pages, etc.) doesn't match any explicit pattern, so the procedure falls through to NEUTRAL by default. That's why `clear_unproductive` collapses.
+
+### Promotion decision
+
+Per the prompt-#10 decision matrix:
+
+| Recommendation | Triggered? | Why |
+|---|---|---|
+| (A) Ship v7 alone | No | Overall regresses 9.4 pp; `clear_unproductive` regresses 48.5 pp |
+| (B) Ship v7 + Flash | No | The regression isn't a Flash-Lite ceiling — v4 hits 91.4% on `clear_unproductive` with the same model |
+| **(C) Do NOT ship v7; iterate** | **Yes** | Catastrophic slice regression. Specific iteration targets named below. |
+| (D) v7 unchanged + Flash bottleneck | No | v7 has massive effect (good on ref_knowledge, terrible on clear_unproductive); not a no-op |
+
+**Recommendation: (C) Do NOT ship v7.** Two structural problems documented above. A v7.1 iteration would need to:
+
+1. **Tighten Step 2.** Reduce the "examples of direct service" list to the strongest cases only (page title literally names the goal topic; URL path is the goal topic). Drop the "hostname IS the medium" examples — they were the historical Twitter audience-growth case but are too easy to over-apply.
+2. **Widen Step 3.** Either re-introduce a hostname-category-default fallback for SOCIAL MEDIA, ENTERTAINMENT, SHOPPING when no goal match is found (essentially what v4 did), OR enumerate UNPRODUCTIVE classes much more comprehensively. Without one of these, the long tail of distractions falls through to NEUTRAL.
+
+The honest engineering tradeoff is: **v4's hostname-first DECISION PROCEDURE is the simplest correct shape for Flash-Lite**. Its weakness is the small set of multi-purpose hostnames (YouTube, Wikipedia) where the topic signal lives elsewhere. Any restructure that fixes that weakness without expanding the prompt or upgrading the model will trade `clear_unproductive` for `reference_knowledge` — that trade lost decisively here.
+
+### What this PR ships
+
+Documentation only. Zero production behavior change.
+
+- `prompts/classify_v7_with_nudge.txt` — new file, kept in the repo as a documented audit-trail experiment per the eval-versioned methodology (same pattern as v4 / v5 / v6 even when they were held).
+- `eval/RESULTS.md` — Round 7 section appended.
+- `scripts/deploy.sh`, `app/config.py`, all prior prompt files: **unchanged**.
+
+### Practical paths forward
+
+After three rounds of "fix the prompt for Flash-Lite" (v5 round 3, v6 round 5, v7 here), the prompt-only solution space on Flash-Lite is looking exhausted. Realistic next steps:
+
+1. **Roll back to v3_with_nudge + Flash** — the user-verified working configuration. Higher per-call cost (~$0.00051 vs ~$0.000143 on current Flash-Lite, ~3.5× more) but accuracy is known. Smallest engineering change.
+2. **Ship v6_with_nudge + Flash** — Round 5 validated this combo at 82.8% with no slice regressions and +14.3 pp on `reference_knowledge`. Costs roughly the same as option 1.
+3. **Stay on v4_with_nudge + Flash-Lite, accept the Wikipedia/YouTube bug** — accuracy is highest on Flash-Lite but the user-facing bug remains.
+4. **Continue iterating on prompts** — likely diminishing returns based on three rounds of evidence.
