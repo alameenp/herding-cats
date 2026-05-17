@@ -1087,3 +1087,93 @@ Promoted pages have `result.nudge: null` (the backend only generates nudges for 
 - New extension + old stored events: `_normalizeEventShape` defaults `is_distracting=false` on read; downstream consumers see a complete shape.
 - MLflow rows: old rows lack the `is_distracting` tag; new rows have it. UI handles missing tags natively.
 - Prompt rollback: revert `deploy.sh` to `classify_v4_with_nudge.txt`; the field defaults to false everywhere.
+
+## Round 9 (2026-05-17) — v8: aggressive `is_distracting` for NEUTRAL + Wikipedia goal-matching anchor
+
+**Headline: v8 fixes the Wikipedia regression (spot-check 1: PRODUCTIVE vs v4_distracting's NEUTRAL) and boosts `is_distracting` recall on the 4 newly-relabeled NEUTRAL records (2/4 → up from 0/4). But overall 3-class accuracy drops 4.1 pp (83.2% → 79.1%) and four slices regress by more than 4 pp (`clear_productive` −6.9, `goal_dependent` −8.1, `niche_domain` −10.0, `topic_bearing_url` −14.3). Verdict: C — do NOT ship, iterate on v9.**
+
+### Motivation
+
+Two production observations since Round 8 shipped `v4_distracting_with_nudge`:
+
+1. **Bounce-back UX inverts the cost asymmetry of false positives.** Round 8's design treated `is_distracting=true` on NEUTRAL conservatively — Hacker News + study goal gets flagged, but most NEUTRAL pages stay `is_distracting=false` even when off-task. With strict-mode bounce-back redirecting flagged pages, false negatives now hurt the user more than false positives: an over-flagged calendar page is one bounce; an under-flagged 20-minute Wikipedia drift is a lost study session. The optimal point shifted toward higher recall.
+
+2. **Wikipedia regression with a detailed goal suffix.** In production: `en.wikipedia.org/wiki/Deep_learning` + goal `"Study deep learning for ML midterm"` returns NEUTRAL on `v4_distracting_with_nudge`. The page IS the goal — the topic in the URL slug matches the goal description verbatim — but the prompt's Wikipedia handling defaults all `wikipedia.org` pages to NEUTRAL unless the example bank explicitly resolves them. We want a goal-matching anchor: when the URL's topic-bearing token matches a goal token, escalate to PRODUCTIVE.
+
+### Methodology
+
+- Dataset: 191 records (same as Round 8). Four NEUTRAL records gained `is_distracting_expected: true` labels: **077** (Wikipedia World War II + Practice German for trip), **150** (Atavist magazine long-form + journalism class piece), **181** (Wikipedia Roman Empire + ML midterm study goal), **184** (Stanford Encyclopedia of Philosophy + ML midterm).
+- LLM: `gemini-2.5-flash-lite`, `T=0.0`, caching ON. Both runs hit `cachedContents` (matches production).
+- Candidate prompt `prompts/classify_v8_with_nudge.txt`: 16 EXAMPLE blocks (vs 14 in v4_distracting), aggressive NEUTRAL→`is_distracting=true` for off-task reference pages, explicit "Wikipedia goal-matching anchor" rule promoting Wikipedia URLs to PRODUCTIVE when the slug token appears in any goal.
+- Baseline `prompts/classify_v4_distracting_with_nudge.txt` verified byte-identical to its snapshot (`diff -q` exits 0). Only the v8 prompt and the four dataset labels changed.
+
+### 3-class accuracy
+
+| | v4_distracting × Flash-Lite | v8 × Flash-Lite | Δ |
+|---|---:|---:|---:|
+| Overall accuracy | **83.2%** | 79.1% | **−4.1 pp** ✗ (gate ≤2 pp) |
+| Macro F1 | 0.609 | 0.584 | −0.025 |
+| n | 191 | 191 | — |
+
+### Per-slice 3-class accuracy
+
+| Slice | n | v4_distracting | v8 | Δ |
+|---|---:|---:|---:|---:|
+| `clear_productive` | 30 | 100.0% | 93.1% | −6.9 ✗ |
+| `clear_unproductive` | 34/35 | 88.2% | 88.6% | +0.4 |
+| `borderline` | 30 | 70.0% | 70.0% | +0.0 |
+| `goal_dependent` | 37 | 73.0% | 64.9% | −8.1 ✗ |
+| `niche_domain` | 30 | 86.7% | 76.7% | −10.0 ✗ |
+| `essential_long_tail` | 16 | 100.0% | 100.0% | +0.0 |
+| `reference_knowledge` | 7 | 42.9% | 57.1% | +14.3 ✓ |
+| `topic_bearing_url` | 7 | 85.7% | 71.4% | −14.3 ✗ |
+
+Four slices regress by more than the 4 pp gate. `reference_knowledge` improves (Wikipedia anchor is doing useful work on n=7) but the cost is felt across the larger productive/goal_dependent/niche_domain buckets — the aggressive `is_distracting` framing appears to drag the 3-class verdict toward NEUTRAL on borderline-productive pages.
+
+### `is_distracting` accuracy on the 4 relabeled records
+
+All four have `is_distracting_expected: true`. PRODUCTIVE classifications force `is_distracting=false` (per `app/model.py:81-85`), so any record whose 3-class verdict is PRODUCTIVE cannot score correct on this measurement.
+
+| id | URL fragment | Goal | v4_distracting `is_distracting` | v8 `is_distracting` |
+|---|---|---|---:|---:|
+| 077 | `Wikipedia/World_War_II` | Practice German for trip | False ✗ | **True ✓** |
+| 150 | `magazine.atavist.com/secret-history` | Write journalism class piece | False ✗ | False ✗ (still PRODUCTIVE) |
+| 181 | `Wikipedia/Roman_Empire` | Study deep learning for ML midterm | False ✗ | **True ✓** |
+| 184 | `plato.stanford.edu/epistemology` | Finish ML midterm | False ✗ | False ✗ (still PRODUCTIVE) |
+
+**v4_distracting: 0/4 (0%). v8: 2/4 (50%, +50 pp).** v8 lifts the boolean meaningfully on Wikipedia entries; the two pages still classified PRODUCTIVE (Atavist long-form, Stanford SEP) ride the model's broad-topic-reference framing and never reach the `is_distracting` branch.
+
+### Spot-check verdicts (4 cases × 2 prompts)
+
+Each case run once via `clf.classify(...)` against a fresh classifier instance per prompt.
+
+| Case | v4_distracting classify | v4_distracting `is_distracting` | v8 classify | v8 `is_distracting` |
+|---|---|---:|---|---:|
+| 1. `Wikipedia/Deep_learning` + "Study deep learning for ML midterm" | NEUTRAL | False | **PRODUCTIVE** | False |
+| 2. `Wikipedia/Financial_markets` + "Finish ML midterm" | NEUTRAL | False | NEUTRAL | **True** |
+| 3. `news.ycombinator.com/` + "Finish ML midterm" | NEUTRAL | True | NEUTRAL | True |
+| 4. `leetcode.com/problems/word-search/` + "Ship the landing page by Friday" | NEUTRAL | False | NEUTRAL | False |
+
+All four promotion-criterion-A spot-checks land the right way for v8:
+- Spot-check 1: v8 fixes the Wikipedia regression (PRODUCTIVE, vs v4_distracting's NEUTRAL). The goal-matching anchor works.
+- Spot-check 2: v8 raises `is_distracting=true` on a Wikipedia page where the topic doesn't match the goal. v4_distracting does not.
+- Spot-check 3: unchanged (both flag HN correctly).
+- Spot-check 4: v8 holds `is_distracting=false` on LeetCode-with-unrelated-goal — the aggressive flagging does NOT spill into the algorithm-practice false-positive bucket.
+
+### Promotion gates per spec
+
+| Criterion | Threshold | Actual | Verdict |
+|---|---|---|---|
+| Overall 3-class within 2 pp | ≤2 pp drop | **−4.1 pp** | ✗ |
+| No slice regresses by >4 pp | ≤4 pp on each | **4 slices regress >4 pp** | ✗ |
+| `is_distracting` on relabeled records improves meaningfully (+20 pp target) | ≥+20 pp | **+50 pp** | ✓ |
+| Spot-check 1 (Wikipedia + detailed goal): v8 PRODUCTIVE / v4 NEUTRAL | required | met | ✓ |
+| Spot-check 2 (Wikipedia off-topic): v8 `is_distracting=true` | required | met | ✓ |
+| Spot-check 4 (LeetCode + unrelated goal): v8 `is_distracting=false` | required | met | ✓ |
+| `classify_v4_distracting_with_nudge.txt` byte-identical to snapshot | required | verified (`diff -q` exit 0) | ✓ |
+
+The spot-check criteria all land cleanly, but the dataset-wide accuracy and per-slice gates fail.
+
+### Recommendation: C — do NOT ship v8 yet, iterate on v9
+
+The spot-check verdicts are exactly what we wanted: v8 fixes the Wikipedia regression (case 1), aggressively flags off-topic Wikipedia (case 2), and holds the line on the LeetCode false-positive (case 4). The `is_distracting` boolean accuracy on the 4 relabeled NEUTRAL records jumps from 0% to 50% — and the failure mode on the remaining two (Atavist, Stanford SEP) is interpretable: both stay PRODUCTIVE, which forces `is_distracting=false`. But the overall 3-class accuracy drop (−4.1 pp) and the four slices regressing by more than the 4 pp gate (`clear_productive`, `goal_dependent`, `niche_domain`, `topic_bearing_url`) are too broad to ship. The aggressive `is_distracting` instructions appear to be pulling the 3-class verdict toward NEUTRAL on borderline-productive pages. v9 should keep v8's Wikipedia goal-matching anchor (it works) but soften the `is_distracting` examples so the boolean lift doesn't come at the cost of the primary 3-class label. `classify_v4_distracting_with_nudge.txt` stays as the production baseline.

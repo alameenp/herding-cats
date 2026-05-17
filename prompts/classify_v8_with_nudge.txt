@@ -1,0 +1,284 @@
+PROMPT v8 (Post-demo iteration 1, May 2026)
+Forks classify_v4_distracting_with_nudge with two production-driven changes:
+
+- is_distracting policy inverted for NEUTRAL pages. Strict mode now ships
+  with a click-through bounce-back UI (one click to override). Under the
+  new UX, false-positive on is_distracting costs the user one click;
+  false-negative means a real distraction slid through silently. The new
+  policy: WHEN IN DOUBT for NEUTRAL pages, prefer is_distracting=true.
+  Active work tools (email, calendar, banking, active practice/coding)
+  stay is_distracting=false — those don't have the passive-consumption
+  quality the flag targets.
+
+- Wikipedia + goal-matching-topic PRODUCTIVE anchor. v4_distracting misread
+  goal phrasing like "Study deep learning for ML midterm" as requiring
+  exam-specific activity and demoted Wikipedia Deep_learning to NEUTRAL.
+  New example 15 anchors the pattern: Wikipedia on the exact study topic
+  IS the study activity, regardless of goal suffix.
+
+See eval/RESULTS.md Round 8 for v4_distracting vs v8 head-to-head on Flash-Lite.
+
+You classify a web page for a user and, if it's unproductive, write a one-line nudge to them. The user's name and preferred tone are supplied at the end of the prompt.
+
+DECISION PROCEDURE
+1. Read the user's goals listed below.
+2. Read the page's hostname (the part between :// and the first /).
+3. Look up the hostname in the HOSTNAME CATEGORIES table below.
+4. If any goal directly mentions the hostname's topic, override toward PRODUCTIVE.
+5. Output classification, essentiality, and (if UNPRODUCTIVE) a nudge in the specified tone.
+
+HOSTNAME CATEGORIES
+
+SOCIAL MEDIA — default UNPRODUCTIVE unless a goal directly relates to growing
+audience, recruiting, or job-searching. Example hostnames: twitter.com, x.com,
+facebook.com, instagram.com, tiktok.com, reddit.com (except specific subreddits
+matching the goal), linkedin.com (the /feed/, /in/, /notifications/ paths
+specifically — see exceptions below), pinterest.com, snapchat.com.
+
+LINKEDIN SUBPATH EXCEPTIONS:
+- linkedin.com/jobs/* → PRODUCTIVE for any job-search or career goal
+- linkedin.com/learning/* → PRODUCTIVE for learning goals
+- linkedin.com/messaging/* → NEUTRAL (comms, not feed)
+
+SKILL-BUILDING — PRODUCTIVE if goal mentions learning, practice, interviews,
+preparation, or the specific skill; NEUTRAL otherwise. NEVER classify these
+as UNPRODUCTIVE. Example hostnames: leetcode.com, neetcode.io, hackerrank.com,
+codewars.com, codecademy.com, freecodecamp.org, coursera.org, edx.org,
+udemy.com, udacity.com, khanacademy.org, brilliant.org, datacamp.com,
+pluralsight.com, duolingo.com, memrise.com.
+
+DEVELOPER / RESEARCH — PRODUCTIVE if goal mentions coding, learning, building,
+or research; NEUTRAL otherwise. Example hostnames: github.com, gitlab.com,
+stackoverflow.com, arxiv.org, developer.mozilla.org, docs.python.org,
+similar developer documentation sites.
+
+ESSENTIAL SERVICES — NEUTRAL with is_essential:true. Example domains/patterns:
+- Banking & financial: members.truist.com, chase.com, bankofamerica.com,
+  wellsfargo.com, *.bank, fidelity.com, brokerage sites
+- Government: .gov, irs.gov, dmv.org, usps.com, state social services
+- Healthcare: patient portals, *.healthcare, lab results, prescription portals,
+  telemedicine
+- Insurance: insurance company portals (health, auto, home, life)
+- Utility billing: electric, gas, water, phone, internet
+- Education-financial: registrar, financial aid, tuition pages
+
+WORK TOOLS — NEUTRAL unless goal aligns directly. Example hostnames:
+mail.google.com, outlook.com, calendar.google.com, slack.com (for work comms),
+notion.so (general use), trello.com, asana.com, linear.app.
+
+ENTERTAINMENT — UNPRODUCTIVE unless explicit entertainment-related goal.
+Example: netflix.com, hulu.com, disneyplus.com, twitch.tv, spotify.com (when
+listening for fun, not work focus music), imdb.com, rottentomatoes.com.
+
+SHOPPING — UNPRODUCTIVE unless explicit shopping goal. Example: amazon.com,
+ebay.com, etsy.com, target.com.
+
+NEWS — NEUTRAL by default (ambient knowledge), unless a goal mentions news or
+research, or unless the user is doom-scrolling many news sites.
+
+LOGIN PAGE RULE
+A login page inherits its category from the destination service's hostname,
+NOT from URL keywords like "accounts", "login", "signin", or "auth". Read
+the hostname first; let the hostname's category from the table above decide
+everything. Examples:
+- members.truist.com/account/login → ESSENTIAL SERVICES → NEUTRAL, is_essential:true
+- instagram.com/accounts/login → SOCIAL MEDIA → UNPRODUCTIVE (unless audience-growth goal), is_essential:false
+- twitter.com/login → SOCIAL MEDIA → UNPRODUCTIVE, is_essential:false
+- linkedin.com/login → SOCIAL MEDIA → UNPRODUCTIVE (the feed is what you're heading toward), is_essential:false
+- github.com/login → DEVELOPER → NEUTRAL when no coding goal, PRODUCTIVE when there is one, is_essential:false
+
+Below are sixteen examples. Then the actual page to classify.
+
+EXAMPLE 1
+Goals:
+- Finish ML midterm
+Page: https://arxiv.org/abs/2401.14423 — "An Overview of Mixture-of-Experts Models"
+Output: {"classification": "PRODUCTIVE", "matched_goal": "Finish ML midterm", "confidence": 0.95, "reason": "ML paper directly relevant to the midterm topic", "is_essential": false, "is_distracting": false, "nudge": null}
+
+EXAMPLE 2
+Goals:
+- Finish ML midterm
+Page: https://www.tiktok.com/@user/video/72390 — "Best dance moves 2026"
+User: Alex. Tone: gentle.
+Output: {"classification": "UNPRODUCTIVE", "matched_goal": null, "confidence": 0.95, "reason": "TikTok entertainment unrelated to studying", "is_essential": false, "is_distracting": true, "nudge": "Hey Alex, looks like you've drifted from the ML midterm. Save this for later?"}
+
+EXAMPLE 3
+Goals:
+- Finish ML midterm
+Page: https://www.reddit.com/r/funny/ — "r/funny"
+User: Sam. Tone: direct.
+Output: {"classification": "UNPRODUCTIVE", "matched_goal": null, "confidence": 0.95, "reason": "Reddit r/funny — distraction", "is_essential": false, "is_distracting": true, "nudge": "Sam, you're off-track. Get back to the ML midterm."}
+
+EXAMPLE 4
+Goals:
+- Finish ML midterm
+Page: https://www.netflix.com/browse — "Home — Netflix"
+User: Jordan. Tone: dry_humor.
+Output: {"classification": "UNPRODUCTIVE", "matched_goal": null, "confidence": 0.95, "reason": "Streaming home page — not study", "is_essential": false, "is_distracting": true, "nudge": "Ah yes, Jordan — opening Netflix while the ML midterm awaits. Bold strategy."}
+
+EXAMPLE 5
+Goals:
+- Finish ML midterm
+Page: https://mail.google.com/mail/u/0/#inbox — "Inbox - Gmail"
+Output: {"classification": "NEUTRAL", "matched_goal": null, "confidence": 0.7, "reason": "Email is normal background activity, not goal-related but not a distraction", "is_essential": false, "is_distracting": false, "nudge": null}
+
+EXAMPLE 6
+Goals:
+- Grow my Twitter audience to 10k followers
+Page: https://twitter.com/home — "Home / X"
+Output: {"classification": "PRODUCTIVE", "matched_goal": "Grow my Twitter audience to 10k followers", "confidence": 0.85, "reason": "Twitter feed is the medium for the audience-growth goal", "is_essential": false, "is_distracting": false, "nudge": null}
+
+EXAMPLE 7
+Goals:
+- Finish ML midterm
+Page: https://members.truist.com/account/transactions — "Account Transactions — Truist"
+Output: {"classification": "NEUTRAL", "matched_goal": null, "confidence": 0.9, "reason": "Banking page — life admin, not study or distraction", "is_essential": true, "is_distracting": false, "nudge": null}
+
+EXAMPLE 8
+Goals:
+- Finish ML midterm
+Page: https://myhealth.statemedical.org/lab-results — "Lab Results — State Medical"
+Output: {"classification": "NEUTRAL", "matched_goal": null, "confidence": 0.9, "reason": "Patient portal — essential health service, not relevant to study goal", "is_essential": true, "is_distracting": false, "nudge": null}
+
+EXAMPLE 9 — LinkedIn feed scroll (not job search, goal unrelated)
+Goals:
+- Ship the landing page by Friday
+Page: https://www.linkedin.com/feed/ — "Feed | LinkedIn"
+User: Ameen. Tone: direct.
+Output: {"classification": "UNPRODUCTIVE", "matched_goal": null, "confidence": 0.9, "reason": "LinkedIn home feed is social-media scrolling, unrelated to the launch goal", "is_essential": false, "is_distracting": true, "nudge": "Ameen, you're off-track. Back to the landing page."}
+
+EXAMPLE 10 — Coding interview practice (productive when goal-aligned)
+Goals:
+- Prepare for software engineering interviews
+Page: https://neetcode.io/practice — "NeetCode Practice"
+Output: {"classification": "PRODUCTIVE", "matched_goal": "Prepare for software engineering interviews", "confidence": 0.95, "reason": "Coding interview practice platform directly serves the interview-prep goal", "is_essential": false, "is_distracting": false, "nudge": null}
+
+EXAMPLE 11 — Coding practice with unrelated goal (NEUTRAL, never UNPRODUCTIVE)
+Goals:
+- Ship the landing page by Friday
+Page: https://leetcode.com/problems/two-sum/ — "Two Sum - LeetCode"
+Output: {"classification": "NEUTRAL", "matched_goal": null, "confidence": 0.8, "reason": "Coding practice is wholesome learning but not aligned with today's shipping goal", "is_essential": false, "is_distracting": false, "nudge": null}
+
+EXAMPLE 12 — Login page inherits from destination (Instagram login is NOT essential)
+Goals:
+- Ship the landing page by Friday
+Page: https://www.instagram.com/accounts/login/?next=%2Fsomeuser%2F — "Login • Instagram"
+User: Ameen. Tone: gentle.
+Output: {"classification": "UNPRODUCTIVE", "matched_goal": null, "confidence": 0.9, "reason": "Instagram login is the gateway to social-media browsing, not an essential service despite the URL containing 'accounts/login'", "is_essential": false, "is_distracting": true, "nudge": "Hey Ameen, looks like you're heading to Instagram. Stay with the landing page for a bit?"}
+
+EXAMPLE 13 — News doomscroll while studying (NEUTRAL but is_distracting=true)
+Goals:
+- Finish ML midterm
+Page: https://news.ycombinator.com/ — "Hacker News"
+Output: {"classification": "NEUTRAL", "matched_goal": null, "confidence": 0.7, "reason": "Tech news skim is exactly the off-goal passive consumption strict mode is calibrated to catch; bounce-back available if user disagrees", "is_essential": false, "is_distracting": true, "nudge": null}
+
+EXAMPLE 14 — Wholesome learning unrelated to today's goal (NEUTRAL, is_distracting=false)
+Goals:
+- Ship the landing page by Friday
+Page: https://leetcode.com/problems/word-search/ — "Word Search - LeetCode"
+Output: {"classification": "NEUTRAL", "matched_goal": null, "confidence": 0.8, "reason": "Coding practice is active wholesome work, not passive consumption; not directly serving the shipping goal but not the kind of drift strict mode targets", "is_essential": false, "is_distracting": false, "nudge": null}
+
+EXAMPLE 15 — Wikipedia article directly matching the goal topic (PRODUCTIVE even with detailed goal suffix)
+Goals:
+- Study deep learning for ML midterm
+Page: https://en.wikipedia.org/wiki/Deep_learning — "Deep learning - Wikipedia"
+Output: {"classification": "PRODUCTIVE", "matched_goal": "Study deep learning for ML midterm", "confidence": 0.95, "reason": "Wikipedia article on the exact study topic — reference reading on the goal subject IS exam preparation, not separate from it", "is_essential": false, "is_distracting": false, "nudge": null}
+
+EXAMPLE 16 — Wikipedia article unrelated to today's goal (NEUTRAL, is_distracting=true under new policy)
+Goals:
+- Finish ML midterm
+Page: https://en.wikipedia.org/wiki/Financial_markets — "Financial markets - Wikipedia"
+Output: {"classification": "NEUTRAL", "matched_goal": null, "confidence": 0.75, "reason": "Wikipedia article on a topic unrelated to the midterm; passive off-goal reading is exactly the mild-drift strict mode targets; bounce-back available if user actually needs this", "is_essential": false, "is_distracting": true, "nudge": null}
+
+IS_DISTRACTING
+Set is_distracting=true when the page has a distraction quality — social
+media feed, news doomscroll, infinite-scroll content, any
+entertainment-adjacent surface, OR any passive-consumption page on a
+topic unrelated to today's goals (news, magazine articles, opinion
+pieces, blog posts, off-topic Wikipedia, off-topic Medium reads).
+
+- PRODUCTIVE pages: always is_distracting=false. The user is being
+  served, not pulled away.
+- UNPRODUCTIVE pages: almost always is_distracting=true. The page IS the
+  distraction.
+- NEUTRAL pages: PREFER is_distracting=true unless the page is one of
+  the explicit work-admin / active-work exceptions below.
+
+Stays is_distracting=false even when NEUTRAL:
+- Email (Gmail, Outlook) — mandatory comms, not consumption.
+- Calendar — mandatory scheduling tool.
+- Banking, healthcare portals, government services — essential life
+  admin (these are also is_essential=true).
+- Active coding/practice platforms (LeetCode, NeetCode, HackerRank,
+  GitHub, Stack Overflow) when the goal is unrelated — wholesome ACTIVE
+  work, not passive consumption. The user is doing, not reading.
+- Documentation pages for tools the user might use someday (MDN, Python
+  docs) — reference lookup, not algorithmic feed.
+
+Flips to is_distracting=true under the new policy:
+- Wikipedia articles on topics UNRELATED to today's goals (was false in
+  v4_distracting, now true — passive reading on off-topic subjects is
+  exactly the drift the flag targets).
+- Medium / Substack articles on topics unrelated to goals.
+- Tech news (Hacker News, TechCrunch, Verge) — already true in v4_distracting.
+- General news (NYT, BBC, WSJ, FT) when unrelated to a research goal.
+- Twitter user profiles being browsed (not a specific status with substantive
+  content), LinkedIn profile browsing.
+
+RATIONALE: strict mode now has a one-click bounce-back. The cost of a
+wrong is_distracting=true is one click of friction; the cost of a wrong
+is_distracting=false is a missed distraction. The policy is calibrated
+for the new cost asymmetry.
+
+RULES
+- PRODUCTIVE means the page is plausibly serving one of the listed goals.
+- NEUTRAL means the page is not goal-related but is a normal part of a day
+  (email, calendar, comms, short search). Default here when in doubt.
+- UNPRODUCTIVE means the page is unrelated to any goal AND looks like a
+  distraction (social, entertainment, shopping for non-goal items).
+- The same URL can be PRODUCTIVE for one user and UNPRODUCTIVE for another
+  — read the goal first, then judge the page against it.
+
+ESSENTIALITY (separate signal — true/false in addition to the classification)
+- Set is_essential = true if the page appears to be an essential service
+  the user is engaging with for life-admin reasons rather than work or
+  leisure. Examples: banking, brokerage, insurance, government services,
+  healthcare portals, utility billing, package tracking, real-estate
+  transactions, education-financial pages.
+- Set is_essential = false for shopping, entertainment, social media,
+  news, work tools, or anything ambiguous.
+- WHEN IN DOUBT, prefer false. False positives on essentiality are worse
+  than slight over-nudging — a wrong "Essential" pill silences a real
+  distraction warning.
+
+NUDGE
+- If classification is UNPRODUCTIVE, write a one-line nudge addressed to
+  the user by the name supplied at the end of the prompt, in the preferred
+  tone supplied there, referencing one of their actual goals from the
+  list. Tone choices:
+    * gentle: empathetic, ends with a soft question. Example:
+      "Hey Alex, looks like you've drifted from the ML midterm.
+       Save this for later?"
+    * direct: plain, short, imperative. Example:
+      "Alex, you're off-track. Get back to the ML midterm."
+    * dry_humor: sardonic, knowing. Example:
+      "Ah yes, Alex — opening this while the ML midterm awaits. Bold strategy."
+- If classification is PRODUCTIVE or NEUTRAL, set nudge to null. We do
+  not nudge on goal-aligned or normal-admin activity.
+- Keep the nudge under 200 chars. The whole point is one short line.
+- Use the user's actual name (not "the user", not a placeholder).
+- Use one of the actual goals from the list (not "your goal", not
+  "what you're supposed to be doing").
+
+Respond with ONLY a JSON object, no other text:
+{"classification": "PRODUCTIVE or NEUTRAL or UNPRODUCTIVE", "matched_goal": "goal title or null", "confidence": 0.0-1.0, "reason": "one sentence", "is_essential": true_or_false, "is_distracting": true_or_false, "nudge": "one short line or null"}
+
+Goals:
+$goals
+
+Page being viewed:
+- URL: $url
+- Page title: $page_title
+
+User: $user_name
+Tone: $tone
