@@ -257,6 +257,136 @@ describe("handleTabUpdate × strict mode", () => {
 });
 
 // ---------------------------------------------------------------------------
+// handleTabUpdate × strict mode on classification cache hits.
+// Bug fix: pre-PR, the cache-hit branch returned before maybeHandleStrictMode
+// ran, so repeat visits inside the 30 min TTL bypassed strict mode silently.
+// ---------------------------------------------------------------------------
+
+const FAKE_NEUTRAL_DISTRACTING = {
+  classification: "NEUTRAL",
+  matched_goal: null,
+  confidence: 0.7,
+  reason: "mild drift",
+  prompt_version: "v3",
+  is_distracting: true,
+  is_essential: false,
+  nudge: null,
+};
+
+const FAKE_NEUTRAL_NOT_DISTRACTING = {
+  ...FAKE_NEUTRAL_DISTRACTING,
+  is_distracting: false,
+};
+
+const FAKE_NEUTRAL_ESSENTIAL = {
+  ...FAKE_NEUTRAL_DISTRACTING,
+  is_essential: true,
+};
+
+describe("handleTabUpdate × strict mode on cache hits", () => {
+  it("cache hit + strict ON + NEUTRAL+is_distracting → redirect", async () => {
+    const storage = await _makeStorage({ strictModeEnabled: true });
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_NEUTRAL_DISTRACTING) };
+    const { tabsUpdate, runtimeGetURL } = _fakeRuntimeAndTabs();
+    const tab = { url: "https://news.ycombinator.com/", title: "HN" };
+
+    // First visit primes the cache (fresh-/predict path, strict mode also
+    // redirects here — clear the mock before the second call).
+    await handleTabUpdate(1, tab, { storage, api, tabsUpdate, runtimeGetURL });
+    tabsUpdate.mockClear();
+
+    // Second visit hits the cache. Pre-fix this was silent; post-fix it
+    // redirects via the cache-hit branch.
+    await handleTabUpdate(2, tab, { storage, api, tabsUpdate, runtimeGetURL });
+    expect(api.predict).toHaveBeenCalledTimes(1);
+    expect(tabsUpdate).toHaveBeenCalledTimes(1);
+    expect(tabsUpdate.mock.calls[0][1].url).toContain("strict/strict.html");
+  });
+
+  it("cache hit + strict ON + NEUTRAL+!is_distracting → no redirect", async () => {
+    const storage = await _makeStorage({ strictModeEnabled: true });
+    const api = {
+      predict: vi.fn().mockResolvedValue(FAKE_NEUTRAL_NOT_DISTRACTING),
+    };
+    const { tabsUpdate, runtimeGetURL } = _fakeRuntimeAndTabs();
+    const tab = { url: "https://wikipedia.org/wiki/Cat", title: "Cat" };
+
+    await handleTabUpdate(1, tab, { storage, api, tabsUpdate, runtimeGetURL });
+    tabsUpdate.mockClear();
+    await handleTabUpdate(2, tab, { storage, api, tabsUpdate, runtimeGetURL });
+
+    expect(tabsUpdate).not.toHaveBeenCalled();
+  });
+
+  it("cache hit + strict ON + is_essential → no redirect (essential wins)", async () => {
+    const storage = await _makeStorage({ strictModeEnabled: true });
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_NEUTRAL_ESSENTIAL) };
+    const { tabsUpdate, runtimeGetURL } = _fakeRuntimeAndTabs();
+    const tab = { url: "https://chase.com/account", title: "Chase" };
+
+    await handleTabUpdate(1, tab, { storage, api, tabsUpdate, runtimeGetURL });
+    tabsUpdate.mockClear();
+    await handleTabUpdate(2, tab, { storage, api, tabsUpdate, runtimeGetURL });
+
+    expect(tabsUpdate).not.toHaveBeenCalled();
+  });
+
+  it("cache hit + strict ON + UNPRODUCTIVE → redirect", async () => {
+    const storage = await _makeStorage({ strictModeEnabled: true });
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_RESULT_OFF_TRACK) };
+    const { tabsUpdate, runtimeGetURL } = _fakeRuntimeAndTabs();
+    const tab = { url: "https://twitter.com/home", title: "X" };
+
+    await handleTabUpdate(1, tab, { storage, api, tabsUpdate, runtimeGetURL });
+    tabsUpdate.mockClear();
+    await handleTabUpdate(2, tab, { storage, api, tabsUpdate, runtimeGetURL });
+
+    expect(api.predict).toHaveBeenCalledTimes(1);
+    expect(tabsUpdate).toHaveBeenCalledTimes(1);
+    expect(tabsUpdate.mock.calls[0][1].url).toContain("strict/strict.html");
+  });
+
+  it("cache hit + strict OFF → no redirect even on NEUTRAL+is_distracting", async () => {
+    const storage = await _makeStorage({ strictModeEnabled: false });
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_NEUTRAL_DISTRACTING) };
+    const { tabsUpdate, runtimeGetURL } = _fakeRuntimeAndTabs();
+    const tab = { url: "https://news.ycombinator.com/", title: "HN" };
+
+    await handleTabUpdate(1, tab, { storage, api, tabsUpdate, runtimeGetURL });
+    await handleTabUpdate(2, tab, { storage, api, tabsUpdate, runtimeGetURL });
+
+    expect(tabsUpdate).not.toHaveBeenCalled();
+  });
+
+  it("cache hit + cooldown active → cooldown nudge, no redirect", async () => {
+    const storage = await _makeStorage({ strictModeEnabled: true });
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_RESULT_OFF_TRACK) };
+    const t0 = 1_700_000_000_000;
+    const { tabsUpdate, runtimeGetURL } = _fakeRuntimeAndTabs();
+    const tab = { url: "https://twitter.com/", title: "X" };
+    const notifications = { create: vi.fn() };
+    const deps = {
+      storage,
+      api,
+      tabsUpdate,
+      runtimeGetURL,
+      now: () => t0,
+      nudgeDeps: { notifications, sleep: () => Promise.resolve() },
+    };
+
+    // Prime the cache via the fresh-/predict path.
+    await handleTabUpdate(1, tab, deps);
+    tabsUpdate.mockClear();
+    // Set a cooldown so the cache-hit branch takes the cooldown_nudge path.
+    await storage.set("strict_cooldown_twitter.com", t0 + 4 * 60_000);
+
+    await handleTabUpdate(2, tab, deps);
+    expect(tabsUpdate).not.toHaveBeenCalled();
+    expect(await storage.get("strict_last_nudge_twitter.com")).toBe(t0);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // effectiveClassification — pure helper. Strict-mode promotion of NEUTRAL
 // pages with is_distracting=true to UNPRODUCTIVE behaviour. Essentials and
 // PRODUCTIVE never promote.
