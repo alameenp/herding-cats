@@ -109,8 +109,8 @@ def test_normalize_missing_fields_all_defaults():
 
 # --- classify happy + error paths ---
 
-def _llm_resp(text: str) -> LLMResponse:
-    return LLMResponse(text=text, model="test-model", latency_ms=10.0)
+def _llm_resp(text: str, *, model: str = "test-model", usage: dict | None = None) -> LLMResponse:
+    return LLMResponse(text=text, model=model, latency_ms=10.0, usage=usage)
 
 
 @pytest.fixture
@@ -184,3 +184,48 @@ def test_classify_mlflow_log_failure_does_not_break_inference(loaded_classifier)
         result = loaded_classifier.classify("u", "t", ["g"])
     assert result["classification"] == "PRODUCTIVE"
     assert result["reason"] == "r"
+
+
+# --- model + usage plumbing (this PR) ---
+
+
+def test_call_llm_returns_four_tuple(loaded_classifier):
+    usage = {"input_tokens": 800, "output_tokens": 120, "cached_input_tokens": 600}
+    loaded_classifier.llm.generate.return_value = _llm_resp(
+        '{"classification":"PRODUCTIVE","confidence":0.5}',
+        model="gemini-2.5-flash-lite",
+        usage=usage,
+    )
+    raw, latency_ms, model_used, usage_out = loaded_classifier._call_llm("any prompt")
+    assert isinstance(raw, str)
+    assert isinstance(latency_ms, float)
+    assert model_used == "gemini-2.5-flash-lite"
+    assert usage_out == usage
+
+
+def test_classify_populates_model_used_and_usage(loaded_classifier):
+    usage = {"input_tokens": 800, "output_tokens": 120, "cached_input_tokens": 600}
+    loaded_classifier.llm.generate.return_value = _llm_resp(
+        '{"classification":"PRODUCTIVE","matched_goal":"G","confidence":0.8,"reason":"r"}',
+        model="gemini-2.5-flash-lite",
+        usage=usage,
+    )
+    with patch("app.model.mlflow_logger.log_classification"):
+        result = loaded_classifier.classify("https://x.com", "title", ["G"])
+    assert result["model_used"] == "gemini-2.5-flash-lite"
+    assert result["usage"] == usage
+
+
+def test_classify_parse_failure_still_populates_model_used_and_usage(loaded_classifier):
+    usage = {"input_tokens": 800, "output_tokens": 50, "cached_input_tokens": 0}
+    loaded_classifier.llm.generate.return_value = _llm_resp(
+        "no json at all",
+        model="gemini-2.5-flash-lite",
+        usage=usage,
+    )
+    with patch("app.model.mlflow_logger.log_classification"):
+        result = loaded_classifier.classify("https://x.com", "title", ["G"])
+    assert result["classification"] == "NEUTRAL"
+    assert result["reason"].startswith("classifier_error:")
+    assert result["model_used"] == "gemini-2.5-flash-lite"
+    assert result["usage"] == usage

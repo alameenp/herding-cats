@@ -108,9 +108,11 @@ def test_call_llm_returns_text_and_latency(loaded_classifier):
     loaded_classifier.llm.generate.return_value = LLMResponse(
         text="hello", model="m", latency_ms=1.0
     )
-    raw, latency_ms = loaded_classifier._call_llm("prompt")
+    raw, latency_ms, model_used, usage = loaded_classifier._call_llm("prompt")
     assert raw == "hello"
     assert latency_ms >= 0.0
+    assert model_used == "m"
+    assert usage is None
 
 
 def test_call_llm_raises_LLMUnavailable_on_provider_failure(loaded_classifier):
