@@ -105,6 +105,8 @@ def _normalize(parsed: dict) -> dict:
         "is_distracting": is_distracting,
         "nudge": nudge,
         "prompt_version": settings.PROMPT_VERSION,
+        "model_used": "",
+        "usage": None,
     }
 
 
@@ -176,8 +178,10 @@ class FocusLensClassifier:
         prompt = self._render_prompt(
             url, page_title, goals, personal_context, user_profile
         )
-        raw, latency_ms = self._call_llm(prompt)
+        raw, latency_ms, model_used, usage = self._call_llm(prompt)
         result, succeeded = self._parse_result(raw)
+        result["model_used"] = model_used
+        result["usage"] = usage
         self._write_memory_if_legacy_mode(
             url, page_title, goals, result, succeeded, recent_events
         )
@@ -249,8 +253,14 @@ class FocusLensClassifier:
             tone=tone,
         )
 
-    def _call_llm(self, prompt: str) -> tuple[str, float]:
-        """Run one LLM round-trip. Returns (raw_text, latency_ms).
+    def _call_llm(self, prompt: str) -> tuple[str, float, str, dict | None]:
+        """Run one LLM round-trip. Returns
+        (raw_text, latency_ms, model_used, usage).
+
+        `model_used` is the provider's self-reported model string from
+        the response (e.g. "gemini-2.5-flash-lite"); `usage` is the
+        provider's token-count dict or None for providers that don't
+        report tokens. Both are forwarded to MLflow for observability.
 
         When the active prompt has a cacheable prefix (set in load()),
         pass it as `prompt_prefix` and strip it from the body of
@@ -274,11 +284,11 @@ class FocusLensClassifier:
 
         start = time.perf_counter()
         try:
-            raw = self.llm.generate(
+            resp = self.llm.generate(
                 suffix,
                 temperature=settings.LLM_TEMPERATURE,
                 prompt_prefix=prefix,
-            ).text
+            )
         except Exception as e:
             log.warning(
                 "llm_generate_failed dep=llm op=generate exc=%s",
@@ -286,7 +296,7 @@ class FocusLensClassifier:
             )
             raise LLMUnavailable(str(e)) from e
         latency_ms = (time.perf_counter() - start) * 1000.0
-        return raw, latency_ms
+        return resp.text, latency_ms, resp.model, resp.usage
 
     def _parse_result(self, raw: str) -> tuple[dict, bool]:
         """Parse the LLM's response. Returns (result_dict, succeeded).
@@ -311,6 +321,8 @@ class FocusLensClassifier:
                 "is_distracting": False,
                 "nudge": None,
                 "prompt_version": settings.PROMPT_VERSION,
+                "model_used": "",
+                "usage": None,
             }
             return fallback, False
 

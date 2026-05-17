@@ -202,6 +202,150 @@ def test_log_classification_does_not_raise_on_mlflow_failure():
         )
 
 
+# ---------------------------------------------------------------------------
+# Token + cost observability metrics (this PR).
+# ---------------------------------------------------------------------------
+
+
+def _call_log_classification_with(output: dict):
+    with patch("app.mlflow_logger.mlflow.start_run"), patch(
+        "app.mlflow_logger.mlflow.active_run", return_value=None
+    ), patch("app.mlflow_logger.mlflow.log_params") as lp, patch(
+        "app.mlflow_logger.mlflow.set_tags"
+    ) as st, patch(
+        "app.mlflow_logger.mlflow.log_metrics"
+    ) as lm:
+        mlflow_logger.log_classification(
+            inputs={
+                "url": "https://example.com/private",
+                "page_title": "secret project",
+                "goals": ["g1"],
+            },
+            output=output,
+            latency_ms=42.0,
+        )
+        return lp, st, lm
+
+
+def _merge_metric_calls(lm) -> dict:
+    merged: dict = {}
+    for call in lm.call_args_list:
+        args = call.args[0] if call.args else call.kwargs
+        merged.update(args)
+    return merged
+
+
+def test_log_classification_logs_token_metrics_and_cache_hit_rate():
+    lp, _, lm = _call_log_classification_with(
+        output={
+            "classification": "PRODUCTIVE",
+            "confidence": 0.5,
+            "prompt_version": "v4",
+            "model_used": "gemini-2.5-flash-lite",
+            "usage": {
+                "input_tokens": 3000,
+                "output_tokens": 50,
+                "cached_input_tokens": 2800,
+            },
+        }
+    )
+    metrics = _merge_metric_calls(lm)
+    assert metrics["input_tokens"] == 3000.0
+    assert metrics["output_tokens"] == 50.0
+    assert metrics["cached_input_tokens"] == 2800.0
+    assert abs(metrics["cache_hit_rate"] - (2800 / 3000)) < 1e-9
+    # actual_cost_usd for flash-lite, (3000 in, 2800 cached, 50 out):
+    #   fresh_input = 200 * 0.10/1e6 = 2e-5
+    #   cached      = 2800 * 0.01/1e6 = 2.8e-5
+    #   output      = 50 * 0.40/1e6 = 2e-5
+    # total ~ 6.8e-5
+    assert abs(metrics["actual_cost_usd"] - 6.8e-5) < 1e-8
+    params = lp.call_args.args[0] if lp.call_args.args else lp.call_args.kwargs
+    assert params["model_name"] == "gemini-2.5-flash-lite"
+
+
+def test_log_classification_no_usage_skips_token_metrics():
+    lp, _, lm = _call_log_classification_with(
+        output={
+            "classification": "PRODUCTIVE",
+            "confidence": 0.5,
+            "prompt_version": "v4",
+            "model_used": "gemini-2.5-flash-lite",
+            "usage": None,
+        }
+    )
+    metrics = _merge_metric_calls(lm)
+    assert "input_tokens" not in metrics
+    assert "output_tokens" not in metrics
+    assert "cached_input_tokens" not in metrics
+    assert "cache_hit_rate" not in metrics
+    assert "actual_cost_usd" not in metrics
+    # The base latency + confidence call still happened.
+    assert metrics["latency_ms"] == 42.0
+
+
+def test_log_classification_model_used_missing_falls_back_to_active_model_name(monkeypatch):
+    monkeypatch.setattr("app.mlflow_logger.settings.LLM_PROVIDER", "gemini")
+    monkeypatch.setattr("app.mlflow_logger.settings.GEMINI_MODEL", "gemini-2.5-flash")
+    monkeypatch.setattr("app.mlflow_logger.settings.MODEL_NAME", "llama3.2:3b")
+    lp, _, _ = _call_log_classification_with(
+        output={
+            "classification": "PRODUCTIVE",
+            "confidence": 0.5,
+            "prompt_version": "v4",
+            # no model_used key
+            "usage": None,
+        }
+    )
+    params = lp.call_args.args[0] if lp.call_args.args else lp.call_args.kwargs
+    assert params["model_name"] == "gemini-2.5-flash"
+
+
+def test_log_classification_unknown_model_skips_cost_but_logs_tokens():
+    _, _, lm = _call_log_classification_with(
+        output={
+            "classification": "PRODUCTIVE",
+            "confidence": 0.5,
+            "prompt_version": "v4",
+            "model_used": "bedrock-mystery-1",
+            "usage": {
+                "input_tokens": 100,
+                "output_tokens": 10,
+                "cached_input_tokens": 0,
+            },
+        }
+    )
+    metrics = _merge_metric_calls(lm)
+    assert metrics["input_tokens"] == 100.0
+    assert metrics["output_tokens"] == 10.0
+    assert "actual_cost_usd" not in metrics
+
+
+def test_log_classification_token_metrics_do_not_leak_user_content():
+    lp, st, lm = _call_log_classification_with(
+        output={
+            "classification": "PRODUCTIVE",
+            "confidence": 0.5,
+            "prompt_version": "v4",
+            "model_used": "gemini-2.5-flash-lite",
+            "usage": {
+                "input_tokens": 3000,
+                "output_tokens": 50,
+                "cached_input_tokens": 2800,
+            },
+        }
+    )
+    for sink in (lp, st, lm):
+        for call in sink.call_args_list:
+            args = call.args[0] if call.args else call.kwargs
+            assert "url" not in args
+            assert "page_title" not in args
+            assert "goals" not in args
+            for v in args.values():
+                assert "example.com" not in str(v)
+                assert "secret project" not in str(v)
+
+
 def test_log_compact_logs_only_anonymous_counts():
     with patch("app.mlflow_logger.mlflow.start_run"), patch(
         "app.mlflow_logger.mlflow.active_run", return_value=None

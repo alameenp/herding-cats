@@ -5,6 +5,7 @@ import mlflow
 
 from app import mlflow_auth
 from app.config import settings
+from app.constants import compute_actual_cost_usd
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +34,12 @@ def configure() -> None:
 # logs). Eval-harness scripts under scripts/evaluate_*.py are a separate path
 # — those run against a labelled dataset of URLs we own, not user data.
 def _active_model_name() -> str:
-    """Resolve the model name of the *currently active* LLM provider.
+    """Fallback resolution for the model name when the LLM response
+    doesn't carry it. The primary source is now
+    `output["model_used"]`, populated by `app/model.py` from the
+    provider's own response. This function is the secondary path for
+    legacy outputs (parse-failure fallbacks, older callers) where
+    `model_used` is empty.
 
     `settings.MODEL_NAME` is the Ollama-era default (`llama3.2:3b`)
     that pre-dates the multi-provider abstraction; reading it directly
@@ -64,7 +70,7 @@ def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
         with mlflow.start_run(nested=nested):
             mlflow.log_params(
                 {
-                    "model_name": _active_model_name(),
+                    "model_name": output.get("model_used") or _active_model_name(),
                     # `llm_provider` is logged alongside so the MLflow UI
                     # makes the provider switch explicit — without it,
                     # "model_name=gemini-2.5-flash" alone leaves you
@@ -104,6 +110,28 @@ def log_classification(inputs: dict, output: dict, latency_ms: float) -> None:
                     "confidence": float(output.get("confidence", 0.0)),
                 }
             )
+            usage = output.get("usage")
+            if usage:
+                token_metrics: dict[str, float] = {}
+                input_tokens = usage.get("input_tokens")
+                output_tokens = usage.get("output_tokens")
+                cached_tokens = usage.get("cached_input_tokens")
+                if input_tokens is not None:
+                    token_metrics["input_tokens"] = float(input_tokens)
+                if output_tokens is not None:
+                    token_metrics["output_tokens"] = float(output_tokens)
+                if cached_tokens is not None:
+                    token_metrics["cached_input_tokens"] = float(cached_tokens)
+                if input_tokens:
+                    token_metrics["cache_hit_rate"] = (
+                        float(cached_tokens or 0) / float(input_tokens)
+                    )
+                if token_metrics:
+                    mlflow.log_metrics(token_metrics)
+                model_for_cost = output.get("model_used") or _active_model_name()
+                cost = compute_actual_cost_usd(model_for_cost, usage)
+                if cost is not None:
+                    mlflow.log_metrics({"actual_cost_usd": float(cost)})
     except Exception as e:
         # MLflow being unreachable must not break inference
         log.warning("mlflow log failed: %s", e)
