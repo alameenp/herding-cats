@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 
 import {
+  _safePageTitle,
   buildRequestBody,
   cancelPendingTabUpdate,
   debouncedTabUpdate,
@@ -71,6 +72,40 @@ describe("throttle", () => {
     const m = new Map();
     recordClassification(1, "https://x", m, 0);
     expect(shouldThrottle(2, "https://x", m, 1_000)).toBe(false);
+  });
+});
+
+describe("_safePageTitle", () => {
+  it("uses trimmed tab.title when non-empty", () => {
+    expect(_safePageTitle({ title: "  Hello  ", url: "https://x.com/" })).toBe(
+      "Hello",
+    );
+  });
+
+  it("truncates a long title at PAGE_TITLE_MAX_CHARS (80)", () => {
+    const long = "y".repeat(200);
+    expect(_safePageTitle({ title: long, url: "https://x.com/" })).toHaveLength(
+      80,
+    );
+  });
+
+  it("falls back to hostname when title is empty", () => {
+    expect(_safePageTitle({ title: "", url: "https://example.com/path" })).toBe(
+      "example.com",
+    );
+  });
+
+  it("falls back to '' when title is empty and url is unparseable", () => {
+    expect(_safePageTitle({ title: "", url: "not a url" })).toBe("");
+  });
+
+  it("never returns the full URL", () => {
+    const out = _safePageTitle({
+      title: "",
+      url: "https://example.com/very/long/path?a=1&b=2",
+    });
+    expect(out).not.toContain("/very/long");
+    expect(out).toBe("example.com");
   });
 });
 
@@ -370,6 +405,39 @@ describe("handleTabUpdate caching", () => {
       { storage, api, today: "2026-05-12" },
     );
     expect(api.predict).not.toHaveBeenCalled();
+  });
+
+  // ------------------------------------------------------------------ //
+  // page_title fallback: a navigation to a page with no <title> used to
+  // persist tab.url as page_title, which 422'd subsequent /predict calls
+  // because the backend's PageTitle validator rejects URL-length strings.
+  // See audit findings C1-1 (call site) and C1-3 (storage validation).
+  // ------------------------------------------------------------------ //
+
+  it("handleTabUpdate persists hostname when tab.title is empty", async () => {
+    const storage = await _seedStorage();
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_RESULT) };
+    // Unique tabId+url so the module-level throttle map can't short-circuit
+    // a follow-up test that also touches handleTabUpdate.
+    await handleTabUpdate(
+      501,
+      { url: "https://hostname-fallback.example/path", title: "" },
+      { storage, api },
+    );
+    const events = await storage.getEvents();
+    expect(events[0].page_title).toBe("hostname-fallback.example");
+  });
+
+  it("handleTabUpdate persists the real title when present", async () => {
+    const storage = await _seedStorage();
+    const api = { predict: vi.fn().mockResolvedValue(FAKE_RESULT) };
+    await handleTabUpdate(
+      502,
+      { url: "https://real-title.example/path", title: "Real Title" },
+      { storage, api },
+    );
+    const events = await storage.getEvents();
+    expect(events[0].page_title).toBe("Real Title");
   });
 
   it("completing a goal mid-day removes it from the next /predict body", async () => {

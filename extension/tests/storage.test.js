@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 
 import { Storage, MAX_EVENTS } from "../lib/storage.js";
 
@@ -95,6 +95,147 @@ describe("Storage", () => {
     // Original fields are preserved.
     expect(events[0].url).toBe("u_old");
     expect(events[0].classification).toBe("UNPRODUCTIVE");
+  });
+
+  // -------------------------------------------------------------------- //
+  // Event normalization on write — _normalizeEvent. Protects /predict
+  // from 422s caused by oversized or URL-shaped page_titles in the
+  // recent_events ring (see audit finding C1-3).
+  // -------------------------------------------------------------------- //
+
+  it("addEvent truncates page_title at 500 chars on write", async () => {
+    const longTitle = "x".repeat(700);
+    await storage.addEvent({
+      url: "https://x.com/",
+      page_title: longTitle,
+      classification: "NEUTRAL",
+    });
+    const events = await storage.getEvents();
+    expect(events[0].page_title).toHaveLength(500);
+  });
+
+  it("addEvent demotes page_title to hostname when it equals the url", async () => {
+    await storage.addEvent({
+      url: "https://example.com/article",
+      page_title: "https://example.com/article",
+      classification: "NEUTRAL",
+    });
+    const events = await storage.getEvents();
+    expect(events[0].page_title).toBe("example.com");
+  });
+
+  it("addEvent demotes page_title to '' when url == page_title and url is unparseable", async () => {
+    await storage.addEvent({
+      url: "not a real url",
+      page_title: "not a real url",
+      classification: "NEUTRAL",
+    });
+    const events = await storage.getEvents();
+    expect(events[0].page_title).toBe("");
+  });
+
+  it("addEvent drops events with unknown classification and warns", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await storage.addEvent({ url: "u1", classification: "NEUTRAL" });
+    const lenBefore = (await storage.getEvents()).length;
+    const lenAfter = await storage.addEvent({
+      url: "u2",
+      classification: "FOO",
+    });
+    expect(lenAfter).toBe(lenBefore);
+    const events = await storage.getEvents();
+    expect(events.find((e) => e.url === "u2")).toBeUndefined();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("addEvent fills timestamp with current ISO string when missing", async () => {
+    await storage.addEvent({
+      url: "u1",
+      classification: "NEUTRAL",
+      // no timestamp
+    });
+    const events = await storage.getEvents();
+    expect(typeof events[0].timestamp).toBe("string");
+    expect(events[0].timestamp).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("addEvent round-trips a fully-valid event unchanged", async () => {
+    const ts = "2026-05-17T10:00:00.000Z";
+    await storage.addEvent({
+      url: "https://example.com/x",
+      page_title: "A real title",
+      classification: "PRODUCTIVE",
+      reasoning: "matches goal",
+      timestamp: ts,
+      is_distracting: false,
+    });
+    const events = await storage.getEvents();
+    expect(events[0].url).toBe("https://example.com/x");
+    expect(events[0].page_title).toBe("A real title");
+    expect(events[0].classification).toBe("PRODUCTIVE");
+    expect(events[0].reasoning).toBe("matches goal");
+    expect(events[0].timestamp).toBe(ts);
+    expect(events[0].is_distracting).toBe(false);
+  });
+
+  // -------------------------------------------------------------------- //
+  // Event sanitization on read — _sanitizeStoredEvent. Recovers from
+  // entries that were corrupted by pre-fix versions of the extension
+  // (the URL-as-title bug) and drops events the backend would reject.
+  // -------------------------------------------------------------------- //
+
+  it("getEvents truncates a 700-char page_title stored from a pre-fix build", async () => {
+    await storage.set("events", [
+      {
+        url: "https://x.com/",
+        page_title: "x".repeat(700),
+        classification: "NEUTRAL",
+      },
+    ]);
+    const events = await storage.getEvents();
+    expect(events[0].page_title).toHaveLength(500);
+  });
+
+  it("getEvents drops events with unrecognized classification", async () => {
+    await storage.set("events", [
+      { url: "u1", classification: "PRODUCTIVE" },
+      { url: "u2", classification: "FOO" },
+      { url: "u3", classification: "NEUTRAL" },
+    ]);
+    const events = await storage.getEvents();
+    expect(events.map((e) => e.url)).toEqual(["u1", "u3"]);
+  });
+
+  it("getEvents writes the sanitized array back when sanitization changed an entry", async () => {
+    await storage.set("events", [
+      { url: "u1", classification: "neutral" }, // lowercase — gets normalized
+    ]);
+    // Spy set after seed so the seed write isn't counted.
+    const spy = vi.spyOn(impl, "set");
+    await storage.getEvents();
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("getEvents on empty array returns [] without writing", async () => {
+    await storage.set("events", []);
+    const spy = vi.spyOn(impl, "set");
+    const events = await storage.getEvents();
+    expect(events).toEqual([]);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("getEvents returns [] for missing storage", async () => {
+    expect(await storage.getEvents()).toEqual([]);
+  });
+
+  it("getEvents returns [] when storage value is not an array", async () => {
+    await storage.set("events", null);
+    expect(await storage.getEvents()).toEqual([]);
+    await storage.set("events", { not: "array" });
+    expect(await storage.getEvents()).toEqual([]);
   });
 
   it("settings round-trip merges with defaults", async () => {

@@ -84,19 +84,29 @@ const DEFAULT_SETTINGS = {
   lastGoalReviewDate: null,
 };
 
-// Normalise a single stored-event record. Defaults missing fields so
-// downstream consumers can treat the shape as always-complete.
-// `is_distracting` was added post-launch (see PR #97); rows from
-// before that point come back as `false` here on read AND on write
-// through addEvent. Defensive `!= null` guard preserves an explicit
-// `false` written by the caller.
-function _normalizeEventShape(event) {
-  if (!event || typeof event !== "object") return event;
-  if (event.is_distracting == null) {
-    return { ...event, is_distracting: false };
+const VALID_CLASSIFICATIONS = ["PRODUCTIVE", "NEUTRAL", "UNPRODUCTIVE", "ESSENTIAL"];
+
+function _normalizeEvent(event) {
+  if (typeof event !== "object" || event === null || Array.isArray(event)) return null;
+  const url = String(event.url == null ? "" : event.url).slice(0, 2048);
+  const cls = String(event.classification == null ? "" : event.classification).toUpperCase();
+  if (!VALID_CLASSIFICATIONS.includes(cls)) return null;
+  let page_title = String(event.page_title == null ? "" : event.page_title).slice(0, 500);
+  // Recover the URL-as-title bug pattern (current or pre-fix callers
+  // that fell back to tab.url). Backend PageTitle validator rejects
+  // URL-length strings, so demote to hostname before persisting.
+  if (page_title === url && url.length > 0) {
+    try { page_title = new URL(url).hostname; } catch { page_title = ""; }
   }
-  return { ...event, is_distracting: Boolean(event.is_distracting) };
+  let reasoning = String(event.reasoning == null ? "" : event.reasoning).slice(0, 500);
+  if (reasoning.length === 0) reasoning = null;
+  const tsRaw = event.timestamp;
+  const timestamp = typeof tsRaw === "string" && tsRaw.length > 0 ? tsRaw : new Date().toISOString();
+  const is_distracting = event.is_distracting == null ? false : Boolean(event.is_distracting);
+  return { url, page_title, classification: cls, reasoning, timestamp, is_distracting };
 }
+
+const _sanitizeStoredEvent = _normalizeEvent;
 
 // Storage key prefix for the per-day manual/auto summary quota record.
 // Shape: { used: int, manual: int, auto: int } — see getSummaryQuota.
@@ -146,19 +156,35 @@ export class Storage {
 
   async getEvents() {
     const raw = await this.get(KEYS.EVENTS, []);
-    // Read-side sanitisation: older events (written before the
-    // `is_distracting` field shipped on PredictResponse) didn't store
-    // the boolean. Default to false so downstream consumers can treat
-    // the field as always-present. We deliberately do NOT write the
-    // normalised array back here — it'd cause a chrome.storage.set on
-    // every popup open. Old entries pick up the default field on the
-    // next write through addEvent below.
-    return (raw || []).map(_normalizeEventShape);
+    if (!Array.isArray(raw)) return [];
+    const sanitized = raw
+      .map((e) => _sanitizeStoredEvent(e))
+      .filter((e) => e !== null);
+    // Only write back when the shape actually changed — keeps the
+    // storage churn from PR #29 / #31 patterns (every popup open
+    // writing the same thing) out of chrome.storage.local.
+    let changed = sanitized.length !== raw.length;
+    if (!changed) {
+      for (let i = 0; i < raw.length; i++) {
+        if (JSON.stringify(raw[i]) !== JSON.stringify(sanitized[i])) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) await this.set(KEYS.EVENTS, sanitized);
+    return sanitized;
   }
 
   async addEvent(event) {
+    const normalized = _normalizeEvent(event);
+    if (normalized === null) {
+      console.warn("[herding-cats] addEvent dropped invalid event");
+      const events = await this.getEvents();
+      return events.length;
+    }
     const events = await this.getEvents();
-    events.push(_normalizeEventShape(event));
+    events.push(normalized);
     // Cap oldest-out so the array never grows unbounded.
     while (events.length > MAX_EVENTS) events.shift();
     await this.set(KEYS.EVENTS, events);
