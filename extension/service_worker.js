@@ -1001,6 +1001,30 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
       ts: Date.now(),
       cached: true,
     });
+    // Strict-mode redirect / nudge must run on cache hits too — otherwise
+    // repeat visits within the 30 min cache TTL bypass strict mode silently.
+    const strict = await maybeHandleStrictMode(
+      storage,
+      tabId,
+      tab,
+      cached,
+      deps,
+    );
+    if (
+      !strict.handled &&
+      cached &&
+      cached.classification === "UNPRODUCTIVE" &&
+      cached.nudge
+    ) {
+      fireNudge(storage, {
+        tabId,
+        url: tab.url,
+        title: tab.title || "",
+        nudge: cached.nudge,
+      }, deps.nudgeDeps).catch((err) => {
+        console.warn("[herding-cats] fireNudge failed", err);
+      });
+    }
     return;
   }
 
