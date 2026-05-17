@@ -23,6 +23,9 @@ Prompts are independent unless an "## Step 0 — Verify pre-conditions" block sa
 | 05 | `05-fix-page-title-cap-unification.md` | High | C2-1, three-way cap mismatch | 45 min |
 | 06 | `06-fix-recent-events-tolerance.md` | High | C1-2, `app/schemas.py:59-62` | 45 min |
 | 07 | `07-prompt-v6-reference-knowledge.md` | High (accuracy, not audit) | User-reported: Wikipedia + YouTube misclassifications | 90 min (eval-gated) |
+| 08 | `08-switch-to-flash-and-lean-prompt.md` | High (accuracy + cost) | /predict back to Flash, recalibrate `LLM_PER_CALL_COST_USD`, optional lean prompt smoke test | 30-40 min |
+| 09 | `09-eval-v4-vs-v6-on-flash-lite.md` | High (decision-gating) | A/B eval v4_with_nudge vs v6_with_nudge, both on Flash-Lite. Decides whether to ship v6 alone, v6 + Flash, or investigate further. | 45 min |
+| 10 | `10-create-v7-and-eval.md` | High (accuracy) | Create v7 with productivity-first DECISION PROCEDURE (hostname becomes one of three signals, not a gate). A/B eval v7 vs v4_with_nudge on Flash-Lite. Designed to win YT/Wiki cases without v6's `goal_dependent` regression. | 90 min |
 
 **Total estimated time:** ~5-6 hours of focused Claude Code work.
 
