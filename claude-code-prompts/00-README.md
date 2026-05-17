@@ -26,8 +26,10 @@ Prompts are independent unless an "## Step 0 — Verify pre-conditions" block sa
 | 08 | `08-switch-to-flash-and-lean-prompt.md` | High (accuracy + cost) | /predict back to Flash, recalibrate `LLM_PER_CALL_COST_USD`, optional lean prompt smoke test | 30-40 min |
 | 09 | `09-eval-v4-vs-v6-on-flash-lite.md` | High (decision-gating) | A/B eval v4_with_nudge vs v6_with_nudge, both on Flash-Lite. Decides whether to ship v6 alone, v6 + Flash, or investigate further. | 45 min |
 | 10 | `10-create-v7-and-eval.md` | High (accuracy) | Create v7 with productivity-first DECISION PROCEDURE (hostname becomes one of three signals, not a gate). A/B eval v7 vs v4_with_nudge on Flash-Lite. Designed to win YT/Wiki cases without v6's `goal_dependent` regression. | 90 min |
+| 11 | `11-add-is-distracting-and-strict-mode-promotion.md` | High (post-demo feature) | Add `is_distracting:bool` orthogonal signal to PredictResponse + v4_distracting prompt variant + extension strict-mode promotion: `NEUTRAL && is_distracting && !is_essential → UNPRODUCTIVE` under strict mode. | 120 min |
+| 12 | `12-mlflow-token-and-cost-observability.md` | Medium (observability) | Plumb `LLMResponse.usage` from gemini.py through model._call_llm into mlflow_logger. Log `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_hit_rate`, `actual_cost_usd` per /predict. Bundles prompt #03's deferred `model_used` fix (audit C8-1). | 75 min |
 
-**Total estimated time:** ~5-6 hours of focused Claude Code work.
+**Total estimated time:** ~8-9 hours of focused Claude Code work.
 
 ## Demo-day priority cut
 
