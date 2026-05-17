@@ -58,6 +58,23 @@ function _essentialStaticResult() {
   };
 }
 
+// Resolve the page_title we persist into the recent-events ring buffer.
+// Falling back to the full URL (the old behavior) used to bypass the
+// backend's PageTitle length validator: a 2 KB URL pasted into page_title
+// 422'd /predict for every subsequent navigation until the bad event
+// rotated out. Hostname is the safe degraded value when there's no title.
+export function _safePageTitle(tab) {
+  if (tab && typeof tab.title === "string") {
+    const trimmed = tab.title.trim();
+    if (trimmed.length > 0) return trimmed.slice(0, PAGE_TITLE_MAX_CHARS);
+  }
+  try {
+    return new URL(tab.url).hostname;
+  } catch {
+    return "";
+  }
+}
+
 export function shouldClassifyUrl(url) {
   if (!url || typeof url !== "string") return false;
   if (!/^https?:\/\//i.test(url)) return false;
@@ -1066,7 +1083,7 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
     await setCached(storage, canonical, result);
     await storage.addEvent({
       url: tab.url,
-      page_title: tab.title || tab.url,
+      page_title: _safePageTitle(tab),
       classification: result.classification,
       reasoning: result.reason,
       timestamp: new Date().toISOString(),
