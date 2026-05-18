@@ -278,7 +278,12 @@ async function render(storage) {
     return;
   }
   if (payload.error === "degraded") {
-    show("error-degraded");
+    // DEMO-WEEK: ABUSE_DISABLED is on in production so /predict won't
+    // return 503-budget. Defensive fallback for stale cached results /
+    // rolling deploys: render the generic empty state instead of the
+    // explicit "Service paused" message. Restore `show("error-degraded")`
+    // after the demo window.
+    show("empty-no-result");
     return;
   }
   if (payload.result) {
