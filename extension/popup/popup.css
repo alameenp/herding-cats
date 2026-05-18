@@ -1,5 +1,7 @@
 /* Brand tokens are the single source of truth — see ../styles/brand.css.
- * Never put a hex code in this file. */
+ * Never put a hex code in this file. Pastel tokens (--cream, --paper,
+ * --ink, --accent, …) come from the pastel v7 block in brand.css; the
+ * popup migrated off the legacy --brand-* set in PR #21 Phase C. */
 @import url("../styles/brand.css");
 
 * {
@@ -10,10 +12,10 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background: var(--brand-bg);
-  color: var(--brand-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
-    sans-serif;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    system-ui, sans-serif);
   font-size: 14px;
   width: 360px;
 }
@@ -30,7 +32,8 @@ body {
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--brand-border);
+  border-bottom: 1px solid var(--line);
+  background: var(--cream-soft);
 }
 
 .brand {
@@ -64,9 +67,9 @@ body {
 .slider {
   position: absolute;
   inset: 0;
-  /* Off-state track. Uses the border token so the thumb (white) reads
-   * cleanly against the brand background AND against the slider. */
-  background: var(--brand-border);
+  /* Off-state track. Uses the line token so the thumb (paper) reads
+   * cleanly against both the popup background AND the slider. */
+  background: var(--line);
   border-radius: 20px;
   transition: background 0.15s;
 }
@@ -77,15 +80,14 @@ body {
   width: 16px;
   left: 2px;
   top: 2px;
-  /* White thumb so it's visible against both the off-state grey track
-   * and the on-state amber track. --brand-bg is dark navy in this
-   * theme; using it would make the thumb invisible against the slider. */
-  background: var(--brand-text);
+  /* Paper (white) thumb so it's visible against both the off-state line
+   * track and the on-state mauve-rose track. */
+  background: var(--paper);
   border-radius: 50%;
   transition: transform 0.15s;
 }
 .toggle input:checked + .slider {
-  background: var(--brand-accent);
+  background: var(--accent);
 }
 .toggle input:checked + .slider::before {
   transform: translateX(16px);
@@ -93,11 +95,28 @@ body {
 
 main {
   flex: 1;
-  padding: 24px 20px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  gap: 12px;
   text-align: center;
+}
+
+/* The classification card surfaces the per-tab verdict. Mirrors the
+ * dashboard's white-paper-on-line-border card recipe so the popup and
+ * the dashboard read as the same product. */
+#result,
+#essential,
+#empty-no-goals,
+#empty-offline,
+#empty-disabled,
+#empty-no-result,
+#error-quota,
+#error-degraded {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 16px;
 }
 
 .classification {
@@ -106,13 +125,16 @@ main {
   letter-spacing: 0.04em;
   margin-bottom: 8px;
 }
-.classification[data-cls="PRODUCTIVE"] { color: var(--brand-accent-strong); }
-.classification[data-cls="NEUTRAL"] { color: var(--brand-text-muted); }
-.classification[data-cls="OFF-TRACK"] { color: var(--brand-warn); }
+/* Classification badge palette — picks the closest semantic match in
+ * the pastel set. PRODUCTIVE → sage, NEUTRAL → mute (secondary text),
+ * OFF-TRACK → clay, ESSENTIAL handled by .pill-essential below. */
+.classification[data-cls="PRODUCTIVE"] { color: var(--sage); }
+.classification[data-cls="NEUTRAL"] { color: var(--mute); }
+.classification[data-cls="OFF-TRACK"] { color: var(--clay); }
 
 .reason {
   margin: 0 0 12px;
-  color: var(--brand-text);
+  color: var(--ink);
   line-height: 1.4;
 }
 
@@ -137,31 +159,32 @@ main {
 }
 
 .pill-essential {
-  background: var(--brand-surface);
-  color: var(--brand-text-muted);
-  border: 1px solid var(--brand-border);
+  background: var(--cream-soft);
+  color: var(--azure);
+  border: 1px solid var(--line);
 }
 
-.muted { color: var(--brand-text-muted); }
+.muted { color: var(--mute); }
 .small { font-size: 12px; }
 
 .primary {
-  background: var(--brand-accent);
-  /* Dark text on amber — white-on-amber fails AA contrast. */
-  color: var(--brand-text-on-accent);
+  background: var(--accent);
+  /* Dark ink on mauve-rose — white-on-accent fails AA contrast. */
+  color: var(--text-on-accent);
   border: 0;
-  border-radius: 6px;
+  border-radius: 10px;
   padding: 10px 16px;
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   margin-top: 12px;
 }
-.primary:hover { background: var(--brand-accent-strong); }
+.primary:hover { background: var(--accent-deep); }
 
 footer.links {
   display: flex;
-  border-top: 1px solid var(--brand-border);
+  border-top: 1px solid var(--line);
+  background: var(--cream-soft);
 }
 .link {
   flex: 1;
@@ -169,10 +192,10 @@ footer.links {
   border: 0;
   padding: 12px;
   font-size: 12px;
-  color: var(--brand-text-muted);
+  color: var(--mute);
   cursor: pointer;
 }
-.link:hover { color: var(--brand-text); background: var(--brand-surface); }
+.link:hover { color: var(--ink); background: var(--paper); }
 
 /* ---------------------------------------------------------------------------
  * Scheduled-strict-mode indicator. A small pill + "until 5 PM" hint
@@ -186,8 +209,8 @@ footer.links {
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  background: var(--brand-surface);
-  border-bottom: 1px solid var(--brand-border);
+  background: var(--cream-soft);
+  border-bottom: 1px solid var(--line);
   font-size: 11px;
 }
 .schedule-indicator[hidden] { display: none; }
@@ -195,15 +218,15 @@ footer.links {
 .schedule-pill {
   display: inline-block;
   padding: 2px 8px;
-  background: var(--brand-accent);
-  color: var(--brand-bg);
+  background: var(--accent);
+  color: var(--text-on-accent);
   border-radius: 10px;
   font-weight: 600;
   letter-spacing: 0.02em;
 }
 
 .schedule-until {
-  color: var(--brand-text-muted);
+  color: var(--mute);
 }
 
 /* "Yesterday's progress" daily review card. Sits at the top of the
@@ -213,10 +236,10 @@ footer.links {
 .goal-review-card {
   margin: 12px;
   padding: 12px 14px;
-  background: var(--brand-surface);
-  border: 1px solid var(--brand-border);
-  border-left: 3px solid var(--brand-accent);
-  border-radius: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -226,7 +249,7 @@ footer.links {
   font-size: 13px;
   font-weight: 600;
   margin: 0;
-  color: var(--brand-text);
+  color: var(--ink);
 }
 .goal-review-list {
   list-style: none;
@@ -236,10 +259,10 @@ footer.links {
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
-  color: var(--brand-text);
+  color: var(--ink);
 }
 .goal-review-overflow {
-  color: var(--brand-text-muted);
+  color: var(--mute);
   font-style: italic;
 }
 .goal-review-cta { margin: 0; }
@@ -252,29 +275,94 @@ footer.links {
 .goal-review-actions button {
   font-size: 12px;
   padding: 5px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--brand-border);
-  background: var(--brand-bg);
-  color: var(--brand-text);
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--cream);
+  color: var(--ink);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 .goal-review-actions button.primary {
-  background: var(--brand-accent);
-  color: var(--brand-bg);
-  border-color: var(--brand-accent);
+  background: var(--accent);
+  color: var(--text-on-accent);
+  border-color: var(--accent);
   font-weight: 600;
 }
 .goal-review-actions button.primary:hover {
-  background: var(--brand-accent-strong, var(--brand-accent));
+  background: var(--accent-deep);
 }
 .goal-review-actions button.link {
   background: transparent;
   border: 0;
-  color: var(--brand-text-muted);
+  color: var(--mute);
   padding: 5px 6px;
 }
 .goal-review-actions button.link:hover {
-  color: var(--brand-text);
+  color: var(--ink);
+}
+
+/* ---------------------------------------------------------------------------
+ * Tri-state mode toggle. Compact variant of the dashboard's topbar toggle
+ * (extension/options/options.css lines 116-161). Same data-mode contract
+ * — popup.js and options.js both read/write `settings.mode`. The popup
+ * is ~360px wide so the cats are smaller (24×28 vs 32×38) and the gap
+ * is tighter to keep all three buttons + their labels on one row.
+ * ------------------------------------------------------------------------ */
+.mode-toggle {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 8px 12px;
+  background: var(--cream-soft);
+  border-bottom: 1px solid var(--line);
+}
+.mode-cat {
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  padding: 4px 8px 2px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.42;
+  font-family: inherit;
+  transition: opacity 240ms ease, transform 240ms ease,
+              background 240ms ease, border-color 240ms ease,
+              box-shadow 240ms ease;
+}
+.mode-cat:hover {
+  opacity: 0.78;
+  transform: translateY(-1px);
+  background: transparent;
+}
+.mode-cat.active {
+  opacity: 1;
+  background: var(--paper);
+  border-color: var(--line);
+  box-shadow: 0 1px 4px rgba(58, 46, 77, 0.06);
+}
+.mode-cat .mode-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-weight: 600;
+  color: var(--soft);
+  transition: color 240ms ease;
+}
+.mode-cat.active .mode-label { color: var(--accent); }
+.mode-cat.active[data-mode="off"] .mode-label { color: var(--mute); }
+.mode-cat.active[data-mode="strict"] .mode-label { color: var(--accent-deep); }
+.mode-cat .cat-art {
+  display: inline-flex;
+}
+.mode-cat .cat-art svg {
+  /* Compact-popup sizing: scale the SVGs down from the dashboard's
+   * 32×38 to 24×28 so three buttons + labels fit comfortably in the
+   * 360px popup viewport. */
+  width: 24px;
+  height: 28px;
 }

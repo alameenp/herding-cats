@@ -58,6 +58,59 @@ const STATES = [
   "error-degraded",
 ];
 
+// Tri-state mode contract — shared with options.js. Any value outside
+// this set is treated as "normal" so a hand-edited junk value doesn't
+// lock the user out of the popup UI.
+const VALID_MODES = ["off", "normal", "strict"];
+
+// Stamp the active class onto whichever mode-cat button matches the
+// argument. Idempotent — safe to call on every render.
+function _renderModeToggle(mode) {
+  const buttons = document.querySelectorAll("#modeToggle .mode-cat");
+  for (const btn of buttons) {
+    const isActive = btn.dataset.mode === mode;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-checked", String(isActive));
+  }
+}
+
+// Resolve the mode from current settings, migrating from the legacy
+// `strictModeEnabled` boolean when a returning user has no `mode`
+// field yet. Same logic options.js uses; the two surfaces share storage
+// so whichever opens first persists the derived value and the other
+// just reads it back.
+//
+// Exported so the migration logic is testable without a DOM.
+export async function _resolveAndPersistMode(storage) {
+  const raw = (await storage.get("settings", {})) || {};
+  if (VALID_MODES.includes(raw.mode)) return raw.mode;
+  const derived = raw.strictModeEnabled ? "strict" : "normal";
+  await storage.setSettings({
+    mode: derived,
+    strictModeEnabled: derived === "strict",
+  });
+  return derived;
+}
+
+// Wire the click handler on each .mode-cat. Click persists both `mode`
+// AND `strictModeEnabled` so the existing strict-schedule alarm code
+// keeps working without refactor (Phase A invariant from options.js).
+async function _initModeToggle(storage) {
+  const initialMode = await _resolveAndPersistMode(storage);
+  _renderModeToggle(initialMode);
+  for (const btn of document.querySelectorAll("#modeToggle .mode-cat")) {
+    btn.addEventListener("click", async () => {
+      const next = btn.dataset.mode;
+      if (!VALID_MODES.includes(next)) return;
+      await storage.setSettings({
+        mode: next,
+        strictModeEnabled: next === "strict",
+      });
+      _renderModeToggle(next);
+    });
+  }
+}
+
 function show(stateId) {
   document.getElementById("loading")?.setAttribute("hidden", "");
   for (const s of STATES) {
@@ -254,6 +307,11 @@ function wireOptionsLinks() {
 async function main() {
   const storage = new Storage();
   wireOptionsLinks();
+  // Fire-and-forget — the mode toggle is decorative; failure to wire
+  // up the buttons must NOT block the main verdict render below.
+  _initModeToggle(storage).catch((err) => {
+    console.warn("[herding-cats popup] mode toggle init failed", err);
+  });
 
   document.getElementById("enabled").addEventListener("change", async (ev) => {
     await storage.setEnabled(ev.target.checked);
@@ -269,7 +327,12 @@ async function main() {
   await render(storage);
 }
 
-main().catch((err) => {
-  console.error("[herding-cats popup]", err);
-  show("empty-offline");
-});
+// Guard the DOM bootstrap so vitest can import pure helpers from this
+// module (`_resolveAndPersistMode`, `renderGoalReviewCard`) in node env
+// without triggering `new Storage()` or DOM queries at import time.
+if (typeof window !== "undefined" && window.document && window.document.getElementById) {
+  main().catch((err) => {
+    console.error("[herding-cats popup]", err);
+    show("empty-offline");
+  });
+}

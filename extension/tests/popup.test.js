@@ -6,6 +6,7 @@ import {
   shouldRenderGoalReviewCard,
   todayLocal,
 } from "../lib/goal-review.js";
+import { _resolveAndPersistMode } from "../popup/popup.js";
 import { Storage } from "../lib/storage.js";
 
 // Minimal in-memory shim that mimics chrome.storage.local — same shape
@@ -148,5 +149,64 @@ describe("morning review actions", () => {
     expect(
       shouldRenderGoalReviewCard(settings, completed.length, "2026-05-15"),
     ).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// _resolveAndPersistMode — popup-side migration helper. Mirrors the
+// dashboard's options.js version. Both surfaces share `settings.mode`,
+// so whichever opens first persists the derived value.
+// ---------------------------------------------------------------------------
+
+describe("_resolveAndPersistMode (popup)", () => {
+  let storage;
+  beforeEach(() => {
+    storage = new Storage(fakeChromeStorage());
+  });
+
+  it("returns the stored mode when it is valid", async () => {
+    await storage.setSettings({ mode: "strict", strictModeEnabled: true });
+    const resolved = await _resolveAndPersistMode(storage);
+    expect(resolved).toBe("strict");
+  });
+
+  it("derives 'strict' from legacy strictModeEnabled=true and persists it", async () => {
+    // Returning user predates the tri-state field — only the boolean
+    // is in storage. First popup open derives and writes the mode.
+    await storage.setSettings({ strictModeEnabled: true });
+    // Wipe the auto-defaulted `mode` so we test the raw-storage path.
+    const raw = (await storage.get("settings", {})) || {};
+    delete raw.mode;
+    await storage.set("settings", raw);
+
+    const resolved = await _resolveAndPersistMode(storage);
+    expect(resolved).toBe("strict");
+    const after = await storage.getSettings();
+    expect(after.mode).toBe("strict");
+    expect(after.strictModeEnabled).toBe(true);
+  });
+
+  it("derives 'normal' when strictModeEnabled is absent or false", async () => {
+    const raw = (await storage.get("settings", {})) || {};
+    delete raw.mode;
+    await storage.set("settings", raw);
+
+    const resolved = await _resolveAndPersistMode(storage);
+    expect(resolved).toBe("normal");
+    const after = await storage.getSettings();
+    expect(after.mode).toBe("normal");
+    expect(after.strictModeEnabled).toBe(false);
+  });
+
+  it("keeps mode and strictModeEnabled in sync when 'off' is persisted", async () => {
+    // Simulates a popup click on the OFF cat. The click handler in
+    // popup.js writes both fields together; this test pins the contract
+    // by writing through setSettings directly.
+    await storage.setSettings({ mode: "off", strictModeEnabled: false });
+    const after = await storage.getSettings();
+    expect(after.mode).toBe("off");
+    expect(after.strictModeEnabled).toBe(false);
+    // Subsequent resolve should not re-derive — the stored mode is valid.
+    expect(await _resolveAndPersistMode(storage)).toBe("off");
   });
 });

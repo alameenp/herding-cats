@@ -33,6 +33,90 @@
     </header>
 
     <!--
+      Tri-state mode toggle (OFF / NORMAL / STRICT). Compact variant of
+      the dashboard's topbar toggle in extension/options/options.html.
+      Both surfaces read/write `settings.mode` so the active state stays
+      synced — close popup, flip in dashboard, reopen popup, it reflects.
+      SVGs lifted from claude-code-prompts/specs/dashboard-pastel-v7.html
+      and scaled down via popup.css.
+    -->
+    <div class="mode-toggle" role="radiogroup" aria-label="Activity mode" id="modeToggle">
+      <button
+        type="button"
+        class="mode-cat"
+        data-mode="off"
+        role="radio"
+        aria-checked="false"
+        aria-label="Off — pause nudges"
+        title="Off — pause nudges"
+      >
+        <span class="cat-art" aria-hidden="true">
+          <svg width="24" height="28" viewBox="0 0 36 42" fill="none">
+            <path d="M 6 38 Q 4 24 8 18 Q 5 12 8 8 L 14 14 Q 18 12 22 14 L 28 8 Q 31 12 28 18 Q 32 24 30 38 Z"
+                  fill="#C8B8E5" stroke="#C8B8E5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+            <path d="M 10 13 L 8 9 L 13 13 Z" fill="#9A87C5"/>
+            <path d="M 26 13 L 28 9 L 23 13 Z" fill="#9A87C5"/>
+            <path d="M 12 20 Q 14 21.6 16 20" stroke="#3A2E4D" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+            <path d="M 20 20 Q 22 21.6 24 20" stroke="#3A2E4D" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+            <path d="M 17 24 Q 18 25 19 24" stroke="#3A2E4D" stroke-width="1" fill="none" stroke-linecap="round"/>
+            <text x="30" y="6" font-family="DM Serif Display, serif" font-size="7" font-style="italic" fill="#9A8FB0" opacity="0.7">z</text>
+          </svg>
+        </span>
+        <span class="mode-label">Off</span>
+      </button>
+      <button
+        type="button"
+        class="mode-cat active"
+        data-mode="normal"
+        role="radio"
+        aria-checked="true"
+        aria-label="Normal — gentle nudges"
+        title="Normal — gentle nudges"
+      >
+        <span class="cat-art" aria-hidden="true">
+          <svg width="24" height="28" viewBox="0 0 36 42" fill="none">
+            <path d="M 6 38 Q 4 24 8 18 Q 5 12 8 8 L 14 14 Q 18 12 22 14 L 28 8 Q 31 12 28 18 Q 32 24 30 38 Z"
+                  fill="#D88FB0" stroke="#D88FB0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+            <path d="M 10 13 L 8 9 L 13 13 Z" fill="#B86A92"/>
+            <path d="M 26 13 L 28 9 L 23 13 Z" fill="#B86A92"/>
+            <ellipse cx="14" cy="20" rx="1.6" ry="2" fill="#3A2E4D"/>
+            <ellipse cx="22" cy="20" rx="1.6" ry="2" fill="#3A2E4D"/>
+            <circle cx="14.5" cy="19.3" r="0.6" fill="white"/>
+            <circle cx="22.5" cy="19.3" r="0.6" fill="white"/>
+            <path d="M 17 23.5 Q 18 24.5 19 23.5 Q 18.5 22.7 18 22.7 Q 17.5 22.7 17 23.5 Z" fill="#7A4A6A"/>
+            <path d="M 18 24.5 Q 16.8 26 15.5 25.3 M 18 24.5 Q 19.2 26 20.5 25.3" stroke="#3A2E4D" stroke-width="1" fill="none" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="mode-label">On</span>
+      </button>
+      <button
+        type="button"
+        class="mode-cat"
+        data-mode="strict"
+        role="radio"
+        aria-checked="false"
+        aria-label="Strict — redirect off-track pages"
+        title="Strict — redirect off-track pages"
+      >
+        <span class="cat-art" aria-hidden="true">
+          <svg width="24" height="28" viewBox="0 0 36 42" fill="none">
+            <path d="M 6 38 Q 4 24 8 18 Q 5 12 8 8 L 14 14 Q 18 12 22 14 L 28 8 Q 31 12 28 18 Q 32 24 30 38 Z"
+                  fill="#A8C0E0" stroke="#A8C0E0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+            <path d="M 10 13 L 8 9 L 13 13 Z" fill="#7A95C5"/>
+            <path d="M 26 13 L 28 9 L 23 13 Z" fill="#7A95C5"/>
+            <path d="M 11 17 L 15 18.2" stroke="#3A2E4D" stroke-width="1.2" stroke-linecap="round"/>
+            <path d="M 21 18.2 L 25 17" stroke="#3A2E4D" stroke-width="1.2" stroke-linecap="round"/>
+            <ellipse cx="14" cy="21" rx="2" ry="0.8" fill="#3A2E4D"/>
+            <ellipse cx="22" cy="21" rx="2" ry="0.8" fill="#3A2E4D"/>
+            <path d="M 17 24 Q 18 25 19 24 Q 18.5 23 18 23 Q 17.5 23 17 24 Z" fill="#5A7AAA"/>
+            <line x1="16.5" y1="26" x2="19.5" y2="26" stroke="#3A2E4D" stroke-width="1" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span class="mode-label">Strict</span>
+      </button>
+    </div>
+
+    <!--
       Scheduled-strict-mode indicator. Hidden unless an enabled schedule
       is active right now AND there's an upcoming transition off. The
       popup writes "Scheduled until 5:00 PM" here so users see the
