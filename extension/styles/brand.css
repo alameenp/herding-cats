@@ -1,3 +1,56 @@
+/* Self-hosted fonts for the dashboard rewrite (PR 1 of 5).
+ *
+ * MV3 default CSP blocks remote font origins, so DM Sans / DM Serif
+ * Display / JetBrains Mono are bundled under styles/fonts/ and served
+ * from the extension package. Relative URLs resolve because options.css
+ * `@import`s this file from the same package. Other surfaces that
+ * physically duplicate brand tokens (nudge_banner.css, glossary_popup.css)
+ * fall back to the system stacks defined in --font-* below — they don't
+ * load this file and don't need the bundled faces in PR 1.
+ */
+@font-face {
+  font-family: "DM Serif Display";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/DMSerifDisplay-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/DMSans-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/DMSans-Medium.woff2") format("woff2");
+}
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/DMSans-SemiBold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./fonts/JetBrainsMono-Medium.woff2") format("woff2");
+}
+
 /* Herding Cats brand palette — navy/amber, single source of truth.
  *
  * Every color hex code in the extension lives here. popup.css and
@@ -45,4 +98,39 @@
   --brand-warn: #E63946;
   --brand-text-on-accent: #0A1F44;
   --brand-accent-soft: rgba(245, 184, 65, 0.15);
+
+  /* Dashboard dark-v2 spec tokens (PR 1 of 5).
+   * Consumed by options.css only for now. popup/nudge/strict/glossary
+   * stay on --brand-* and migrate in dedicated follow-up PRs. Hexes
+   * follow the spec verbatim and differ slightly from --brand-* values,
+   * so the dashboard shifts to the spec palette while other surfaces
+   * are visually unchanged. */
+  --bg: #0F1830;
+  --panel: #15203A;
+  --panel-deep: #0F1830;
+  --line: #1E2A48;
+  --line-soft: #243153;
+
+  --text: #FFFFFF;
+  --text-mute: #9FA9C0;
+  --text-soft: #7E8AA8;
+  --text-hint: #5C6B8A;
+
+  --accent: #F0B040;
+  --accent-deep: #D89730;
+  --accent-rail: #F0B040;
+  --accent-soft: rgba(240, 176, 64, 0.15);
+  --text-on-accent: #0F1830;
+
+  --chart-sage: #6FA888;
+  --chart-mist: #8D99B5;
+  --chart-clay: #D98B5A;
+  --chart-azure: #6F87B5;
+
+  --success: #6FA888;
+  --danger: #C97C7C;
+
+  --font-display: "DM Serif Display", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
 }
