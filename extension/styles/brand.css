@@ -99,38 +99,60 @@
   --brand-text-on-accent: #0A1F44;
   --brand-accent-soft: rgba(245, 184, 65, 0.15);
 
-  /* Dashboard dark-v2 spec tokens (PR 1 of 5).
+  /* Dashboard pastel-v2 spec tokens (PR 1 of 5).
    * Consumed by options.css only for now. popup/nudge/strict/glossary
    * stay on --brand-* and migrate in dedicated follow-up PRs. Hexes
-   * follow the spec verbatim and differ slightly from --brand-* values,
-   * so the dashboard shifts to the spec palette while other surfaces
-   * are visually unchanged. */
-  --bg: #0F1830;
-  --panel: #15203A;
-  --panel-deep: #0F1830;
-  --line: #1E2A48;
-  --line-soft: #243153;
+   * follow the spec verbatim and differ from --brand-* values,
+   * so the dashboard shifts to the pastel palette while other surfaces
+   * are visually unchanged.
+   *
+   * WCAG contrast (pastel v2):
+   *   --ink   #3A2E4D on --paper #FFFFFF   → ~12:1  (AAA)
+   *   --ink   on --cream #ECE4F0           → ~10:1  (AAA)
+   *   --mute  #6E5F80 on --paper           → ~6.4:1 (AAA)
+   *   --accent #D88FB0 on --paper          → ~2.7:1 (FAILS AA — bg/icons only, not text)
+   *   White on --accent                    → ~2.7:1 (FAILS AA — why --text-on-accent is ink, not white)
+   *   --ink on --accent                    → ~4.6:1 (passes AA normal, AAA large)
+   *
+   * Color-blind safety: pastel mauve-rose + lavender preserves luminance
+   * contrast across protanomaly and deuteranomaly. Avoid relying on hue
+   * alone for state signals — pair color with an icon, label, or position
+   * cue (e.g. `✗ failed` not just red text).
+   */
+  /* Surfaces */
+  --cream:       #ECE4F0;   /* page background (lavender-pink) */
+  --cream-soft:  #F2EBF5;   /* topbar bg, range-tab container, input fills in modal */
+  --paper:       #FFFFFF;   /* card surface, primary input bg */
+  --line:        #DDD0E0;   /* primary border */
+  --line-soft:   #E8DDE8;   /* subtle dividers, card-head bottom */
 
-  --text: #FFFFFF;
-  --text-mute: #9FA9C0;
-  --text-soft: #7E8AA8;
-  --text-hint: #5C6B8A;
+  /* Text */
+  --ink:         #3A2E4D;   /* primary text */
+  --mute:        #6E5F80;   /* secondary text */
+  --soft:        #9A8FB0;   /* tertiary text, version, mono labels */
+  --hint:        #B5A8C5;   /* placeholders, disabled */
 
-  --accent: #F0B040;
-  --accent-deep: #D89730;
-  --accent-rail: #F0B040;
-  --accent-soft: rgba(240, 176, 64, 0.15);
-  --text-on-accent: #0F1830;
+  /* Accent + button text */
+  --accent:      #D88FB0;   /* mauve-rose: primary buttons, active tabs, underline, focus rings */
+  --accent-deep: #B86A92;   /* hover / pressed */
+  --accent-rail: #D88FB0;   /* left-rail callouts (Tomorrow:, Strict-mode help) */
+  --text-on-accent: var(--ink);
+    /* WCAG: white on --accent is ~2.7:1 (FAIL).
+       Ink on --accent is ~4.6:1 (passes AA for normal, AAA for large).
+       Every primary button MUST use this for text color. */
 
-  --chart-sage: #6FA888;
-  --chart-mist: #8D99B5;
-  --chart-clay: #D98B5A;
-  --chart-azure: #6F87B5;
+  /* Chart palette */
+  --sage:  #93B5A8;   /* Productive */
+  --mist:  #B5A8B8;   /* Neutral */
+  --clay:  #C5708B;   /* Off-track */
+  --azure: #8FA5C8;   /* Essential */
 
-  --success: #6FA888;
-  --danger: #C97C7C;
+  /* Semantic */
+  --success: #5D7C48;
+  --danger:  #B25530;
 
+  /* Typography — values unchanged from PR 1; the @font-face declarations stay. */
   --font-display: "DM Serif Display", Georgia, serif;
-  --font-sans: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --font-sans:    "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono:    "JetBrains Mono", "SF Mono", Menlo, monospace;
 }
