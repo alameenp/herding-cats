@@ -17,9 +17,17 @@
     {
       "resources": [
         "content/nudge_banner.css",
+        "content/nudge_banner.js",
         "content/nudge_overlay.css",
+        "content/nudge_overlay.js",
         "content/glossary_popup.css",
-        "assets/nudge/cats-herded.mp4"
+        "assets/nudge/cats-herded.mp4",
+        "styles/fonts/DMSerifDisplay-Regular.woff2",
+        "styles/fonts/DMSans-Regular.woff2",
+        "styles/fonts/DMSans-Medium.woff2",
+        "styles/fonts/DMSans-SemiBold.woff2",
+        "styles/fonts/JetBrainsMono-Regular.woff2",
+        "styles/fonts/JetBrainsMono-Medium.woff2"
       ],
       "matches": ["<all_urls>"]
     }

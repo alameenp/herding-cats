@@ -96,9 +96,11 @@ export async function resolveDelivery(storage) {
 
 // ---------------------------------------------------------------------------
 // In-page overlay — injected via chrome.scripting.executeScript into the
-// tab the user is currently on. Replaces the legacy banner with a
-// blur-overlay + cats-herded video + 7-second countdown + intervene
-// button. The legacy banner path is kept reachable via the
+// tab the user is currently on. v2 (PR #20) replaces the v1 video element
+// with a card-style overlay: typewriter AI message, 7-second countdown
+// with progressively-focused inline-SVG cats, three actions (X dismiss /
+// Quick dismiss / "Not a distraction? Add to goals"), post-countdown
+// "Watch again" replay. The legacy banner path is kept reachable via the
 // NUDGE_USE_LEGACY_BANNER kill switch for emergency rollback.
 //
 // Survives the OS notification permission being off; doesn't survive
@@ -148,10 +150,7 @@ async function _injectOverlay(tabId, message, deps = {}) {
         {
           message,
           countdownSeconds: NUDGE_OVERLAY_COUNTDOWN_SECONDS,
-          videoUrl:
-            runtime && runtime.getURL
-              ? runtime.getURL("assets/nudge/cats-herded.mp4")
-              : "",
+          tabId,
           extensionId: runtime && runtime.id ? runtime.id : "",
         },
       ],

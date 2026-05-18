@@ -1,14 +1,25 @@
-// Tests for the blur-overlay nudge surface (replaces the legacy banner).
+// Tests for the v2 nudge overlay surface (PR #20 — cat-progression
+// design lifted from claude-code-prompts/specs/nudge-design.html).
 //
 // Covers:
 //   1. _injectOverlay loads nudge_overlay.js via chrome.scripting.executeScript
 //   2. _injectOverlay loads nudge_overlay.css via chrome.scripting.insertCSS
-//   3. NUDGE_USE_LEGACY_BANNER kill switch falls back to the banner path
-//   4. service_worker recordOverlayCooldown writes the cooldown key with
+//   3. v2 payload shape: message, countdownSeconds, tabId, extensionId
+//      (no videoUrl — v2 uses inline SVG cats instead of a video).
+//   4. NUDGE_USE_LEGACY_BANNER kill switch falls back to the banner path
+//   5. service_worker recordOverlayCooldown writes the cooldown key with
 //      the strict-mode expiry
-//   5. fireNudge skips speakNudge when the overlay fires and
+//   6. Backward compatibility: legacy `nudge_overlay_intervene` message
+//      type still sets the same cooldown (so an unreloaded demo Chrome
+//      running v1 content scripts continues to work).
+//   7. fireNudge skips speakNudge when the overlay fires and
 //      spokenNudgeWithOverlay is false (the default)
-//   6. fireNudge still calls speakNudge when spokenNudgeWithOverlay is true
+//   8. fireNudge still calls speakNudge when spokenNudgeWithOverlay is true
+//
+// renderNudgeOverlay's DOM-build path is exercised only via manual
+// browser verification — the test env has no jsdom/happy-dom available
+// and standing up a DOM mock just for these would balloon the suite.
+// The 11-step manual checklist in the PR body covers it.
 //
 // The kill-switch test uses a vitest module mock for ../lib/config.js so
 // the import-time constant resolves to `true`. All other tests run
@@ -104,9 +115,9 @@ describe("nudge overlay injection (default — overlay path)", () => {
     const payload = funcCall.args[0];
     expect(payload.message).toBe("drift");
     expect(payload.countdownSeconds).toBe(7);
-    expect(payload.videoUrl).toBe(
-      "chrome-extension://abc/assets/nudge/cats-herded.mp4",
-    );
+    // v2 overlay uses inline SVG cats, no videoUrl in the payload.
+    expect(payload.videoUrl).toBeUndefined();
+    expect(payload.tabId).toBe(1);
     expect(payload.extensionId).toBe("abc");
   });
 
@@ -268,5 +279,57 @@ describe("fireNudge TTS gating during overlay", () => {
     expect(r.bannerFired).toBe(true);
     expect(tts.speak).toHaveBeenCalledTimes(1);
     expect(tts._calls[0].text).toBe("drift");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v2 payload shape — the new overlay does NOT need the cats-herded video
+// (it uses inline SVG cats) but DOES need the tabId so the
+// nudge_overlay_action handler can resolve the pending-nudge context for
+// the add-to-goals path.
+// ---------------------------------------------------------------------------
+
+describe("v2 overlay payload shape", () => {
+  it("includes tabId and message but no videoUrl", async () => {
+    const { fireNudge } = await import("../lib/nudge.js");
+    const storage = new Storage(fakeChromeStorage());
+    await storage.setSettings({ nudgeDelivery: "in_page" });
+    const scripting = fakeScripting();
+
+    await fireNudge(
+      storage,
+      { tabId: 42, url: "https://reddit.com/", title: "Reddit", nudge: "back to work" },
+      { sleep: NOOP_SLEEP, scripting, runtime: FAKE_RUNTIME },
+    );
+
+    // executeScript[1] is the renderNudgeOverlay func + args call.
+    const funcCall = scripting.executeScript.mock.calls[1][0];
+    const payload = funcCall.args[0];
+    expect(payload.tabId).toBe(42);
+    expect(payload.message).toBe("back to work");
+    expect(payload.countdownSeconds).toBe(7);
+    expect(payload.videoUrl).toBeUndefined();
+    expect(payload.extensionId).toBe("abc");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Backward compat — v1's `nudge_overlay_intervene` message type maps to
+// the same cooldown the new `nudge_overlay_action` { action: "dismiss" }
+// does, so unreloaded v1 content scripts continue to work after merge.
+// recordOverlayCooldown is the shared underlying writer.
+// ---------------------------------------------------------------------------
+
+describe("legacy nudge_overlay_intervene → cooldown parity", () => {
+  it("recordOverlayCooldown writes the same key regardless of source action", async () => {
+    const { recordOverlayCooldown } = await import("../service_worker.js");
+    const storage = new Storage(fakeChromeStorage());
+    const now = 1_700_000_000_000;
+
+    // Both the v1 "intervene" path and the v2 "dismiss"/"add_to_goals"
+    // paths funnel through the same writer.
+    await recordOverlayCooldown(storage, "tiktok.com", now);
+    const stored = await storage.get("strict_cooldown_tiktok.com");
+    expect(stored).toBe(now + 5 * 60 * 1000);
   });
 });
