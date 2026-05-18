@@ -209,7 +209,9 @@ describe("recordOverlayCooldown", () => {
     expect(ok).toBe(true);
 
     const stored = await storage.get("strict_cooldown_twitter.com");
-    expect(stored).toBe(now + cooldownMs);
+    // DEMO-WEEK: default cooldown shortened to 30 s. Revert this and
+    // the storage default to `5 * 60 * 1000` post-demo.
+    expect(stored).toBe(now + 30 * 1000);
   });
 
   it("honors a user-configured strictModeCooldownMs", async () => {
@@ -330,6 +332,8 @@ describe("legacy nudge_overlay_intervene → cooldown parity", () => {
     // paths funnel through the same writer.
     await recordOverlayCooldown(storage, "tiktok.com", now);
     const stored = await storage.get("strict_cooldown_tiktok.com");
-    expect(stored).toBe(now + 5 * 60 * 1000);
+    // DEMO-WEEK: default cooldown shortened to 30 s. Revert this and
+    // the storage default to `5 * 60 * 1000` post-demo.
+    expect(stored).toBe(now + 30 * 1000);
   });
 });

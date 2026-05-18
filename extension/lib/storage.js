@@ -70,7 +70,11 @@ const DEFAULT_SETTINGS = {
   // On first dashboard load for a returning user, options.js derives
   // `mode` from the legacy `strictModeEnabled` boolean.
   mode: "normal",
-  strictModeCooldownMs: 5 * 60 * 1000,
+  // DEMO-WEEK: 30 s instead of 5 min so the presenter can re-trigger
+  // a strict redirect on the same domain shortly after clicking through.
+  // Revert to `5 * 60 * 1000` post-demo so real users get a sensible
+  // escape window after they've actively engaged with the redirect.
+  strictModeCooldownMs: 30 * 1000,
   strictModeNudgeFrequencyMs: 90 * 1000,
   // Manual-override timestamp (ms epoch). Set by recordManualOverride
   // in lib/strict-schedule.js when the user toggles strict mode AGAINST
