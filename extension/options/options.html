@@ -10,23 +10,26 @@
     <script src="../vendor/chart.umd.min.js"></script>
   </head>
   <body>
-    <header class="dashboard-header">
-      <img
-        src="../icons/icon-128.png"
-        alt=""
-        width="28"
-        height="28"
-        class="brand-logo"
-      />
-      <h1>Herding Cats</h1>
-      <span class="version muted small" id="versionTag"></span>
-    </header>
+    <header class="topbar" role="banner">
+      <div class="topbar-inner">
+        <a class="brand" href="#" id="brandHome" aria-label="Herding Cats dashboard">
+          <img
+            src="../icons/logo.svg"
+            alt=""
+            width="28"
+            height="28"
+            class="brand-logo"
+          />
+          <h1 class="wordmark">Herding Cats</h1>
+          <span class="version" id="versionTag"></span>
+        </a>
 
-    <main class="dashboard">
-      <!-- ============================================================ -->
-      <!-- LEFT — settings sidebar                                       -->
-      <!-- ============================================================ -->
-      <aside class="sidebar-left" aria-label="Settings">
+        <nav class="topnav" aria-label="Primary">
+          <a class="topnav-link active" href="#" id="navDashboard" aria-current="page">Dashboard</a>
+          <a class="topnav-link" href="#" id="navGlossary">Glossary</a>
+          <a class="topnav-link" href="#" id="navHistory">History</a>
+        </nav>
+
         <div
           class="autosave-status"
           id="autosaveStatus"
@@ -35,6 +38,24 @@
         >
           All changes saved
         </div>
+
+        <button
+          type="button"
+          class="profile-button"
+          id="profileButton"
+          aria-label="Profile and settings"
+          title="Profile (coming in PR 4)"
+        >
+          <img src="../icons/logo.svg" alt="" width="20" height="20" />
+        </button>
+      </div>
+    </header>
+
+    <main class="dashboard">
+      <!-- ============================================================ -->
+      <!-- LEFT — settings sidebar                                       -->
+      <!-- ============================================================ -->
+      <aside class="sidebar-left" aria-label="Settings">
         <section class="settings-block">
           <h2>Profile</h2>
           <label for="profileName">Your name</label>

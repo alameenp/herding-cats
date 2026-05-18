@@ -1601,6 +1601,43 @@ async function main() {
     .getElementById("openGlossary")
     .addEventListener("click", () => _openGlossaryPage());
 
+  // ---- Topbar navigation ---------------------------------------------
+  // Brand + active "Dashboard" link are href="#" so they need
+  // preventDefault to avoid a jump-scroll. Glossary mirrors the
+  // existing sidebar handler; History opens the stub page until the
+  // real History view ships in a later PR.
+  document.getElementById("brandHome")?.addEventListener("click", (e) => {
+    e.preventDefault();
+  });
+  document.getElementById("navDashboard")?.addEventListener("click", (e) => {
+    e.preventDefault();
+  });
+  document.getElementById("navGlossary")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    _openGlossaryPage();
+  });
+  document.getElementById("navHistory")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    const url =
+      typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.getURL
+        ? chrome.runtime.getURL("history/history.html")
+        : "../history/history.html";
+    try {
+      if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.create) {
+        chrome.tabs.create({ url });
+      } else {
+        window.open(url, "_blank");
+      }
+    } catch {
+      window.open(url, "_blank");
+    }
+  });
+  document.getElementById("profileButton")?.addEventListener("click", () => {
+    // Profile modal arrives in PR 4 — this stub keeps the button live
+    // so a11y focus/hover styles can be verified in PR 2.
+    console.log("[herding-cats] profile modal arriving in PR 4");
+  });
+
   for (const btn of document.querySelectorAll(".period-btn")) {
     btn.addEventListener("click", async () => {
       const days = Number(btn.dataset.period);

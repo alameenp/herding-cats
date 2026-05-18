@@ -14,30 +14,122 @@ body {
 }
 
 /* ---------------------------------------------------------------- */
-/* Header                                                           */
+/* Topbar — sticky banner above the dashboard grid. Tokens from     */
+/* brand.css; sticky positioning keeps the autosave indicator + nav */
+/* in view as the columns scroll on tall windows.                   */
 /* ---------------------------------------------------------------- */
 
-.dashboard-header {
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--cream-soft);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-inner {
+  max-width: 1480px;
+  margin: 0 auto;
+  padding: 18px 40px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.brand {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 18px 32px 0;
-  max-width: 1400px;
-  margin: 0 auto;
+  text-decoration: none;
+  color: inherit;
 }
-.dashboard-header .brand-logo {
+.brand-logo {
   display: block;
-  border-radius: 6px;
 }
-.dashboard-header h1 {
+.wordmark {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 24px;
+  font-weight: 400;
   margin: 0;
-  color: var(--accent-deep);
+  color: var(--accent);
 }
 .version {
   font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--soft);
+}
+.topnav {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  margin-left: auto;
+}
+.topnav-link {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--mute);
+  text-decoration: none;
+  position: relative;
+  padding: 4px 0;
+  transition: color 120ms ease;
+}
+.topnav-link:hover {
+  color: var(--ink);
+}
+.topnav-link.active {
+  color: var(--ink);
+}
+.topnav-link.active::after {
+  content: "";
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+}
+.profile-button {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--cream-soft);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.profile-button:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(216, 143, 176, 0.18);
+}
+
+/* Topbar autosave indicator. Inherits the .saving/.saved/.error
+ * state colors below; this just reshapes it for the topbar slot. */
+.topbar .autosave-status {
   font-size: 12px;
+  color: var(--soft);
+  white-space: nowrap;
+  padding: 0;
+  margin: 0;
+  border-bottom: 0;
+}
+
+@media (max-width: 1180px) {
+  .topbar-inner {
+    padding: 18px 24px;
+  }
+}
+@media (max-width: 980px) {
+  .topbar-inner {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .topnav {
+    margin-left: 0;
+    gap: 20px;
+  }
 }
 
 /* ---------------------------------------------------------------- */
