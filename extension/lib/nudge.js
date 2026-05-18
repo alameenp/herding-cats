@@ -14,7 +14,9 @@ import {
   NUDGE_DELAY_MS,
   NUDGE_DELIVERY_DEFAULT,
   NUDGE_DELIVERY_OPTIONS,
+  NUDGE_OVERLAY_COUNTDOWN_SECONDS,
   NUDGE_THROTTLE_MS,
+  NUDGE_USE_LEGACY_BANNER,
 } from "./config.js";
 import { isUserActive } from "./idle.js";
 
@@ -93,20 +95,82 @@ export async function resolveDelivery(storage) {
 }
 
 // ---------------------------------------------------------------------------
-// In-page banner — injected via chrome.scripting.executeScript into the
-// tab the user is currently on. Survives the OS notification permission
-// being off; doesn't survive the user navigating away (the banner lives
-// in the page DOM, which dies on unload).
+// In-page overlay — injected via chrome.scripting.executeScript into the
+// tab the user is currently on. Replaces the legacy banner with a
+// blur-overlay + cats-herded video + 7-second countdown + intervene
+// button. The legacy banner path is kept reachable via the
+// NUDGE_USE_LEGACY_BANNER kill switch for emergency rollback.
+//
+// Survives the OS notification permission being off; doesn't survive
+// the user navigating away (the overlay lives in the page DOM, which
+// dies on unload).
 // ---------------------------------------------------------------------------
 
-async function _injectBanner(tabId, message, deps = {}) {
+async function _injectOverlay(tabId, message, deps = {}) {
+  // Kill switch: read at call time (not import time) so flipping the
+  // const + reload-extension is a one-step rollback.
+  if (NUDGE_USE_LEGACY_BANNER) {
+    return _injectLegacyBanner(tabId, message, deps);
+  }
+
   const scripting = deps.scripting || (typeof chrome !== "undefined" ? chrome.scripting : null);
   const runtime = deps.runtime || (typeof chrome !== "undefined" ? chrome.runtime : null);
   if (!scripting || !scripting.executeScript) return false;
 
-  // Insert the CSS first so the banner renders styled even on its first
+  // Insert the CSS first so the overlay renders styled on its first
   // frame. insertCSS is allowed even when the page has a strict
-  // inline-style CSP, because it's the extension's stylesheet.
+  // inline-style CSP because it's the extension's stylesheet.
+  if (scripting.insertCSS) {
+    try {
+      await scripting.insertCSS({
+        target: { tabId },
+        files: ["content/nudge_overlay.css"],
+      });
+    } catch {
+      // Some pages (chrome://, view-source:, sandboxed iframes) refuse
+      // both CSS and JS injection. Swallow — the OS notification (if
+      // configured) is the fallback surface on those pages.
+    }
+  }
+
+  try {
+    await scripting.executeScript({
+      target: { tabId },
+      files: ["content/nudge_overlay.js"],
+    });
+    await scripting.executeScript({
+      target: { tabId },
+      func: (payload) => {
+        // eslint-disable-next-line no-undef
+        if (typeof renderNudgeOverlay === "function") renderNudgeOverlay(payload);
+      },
+      args: [
+        {
+          message,
+          countdownSeconds: NUDGE_OVERLAY_COUNTDOWN_SECONDS,
+          videoUrl:
+            runtime && runtime.getURL
+              ? runtime.getURL("assets/nudge/cats-herded.mp4")
+              : "",
+          extensionId: runtime && runtime.id ? runtime.id : "",
+        },
+      ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Legacy banner code path. Retained as a kill-switch fallback: flip
+// NUDGE_USE_LEGACY_BANNER to true in config.js and the in-page surface
+// reverts to the pre-overlay banner. Untouched from the original
+// implementation so the dormant code stays bit-stable.
+async function _injectLegacyBanner(tabId, message, deps = {}) {
+  const scripting = deps.scripting || (typeof chrome !== "undefined" ? chrome.scripting : null);
+  const runtime = deps.runtime || (typeof chrome !== "undefined" ? chrome.runtime : null);
+  if (!scripting || !scripting.executeScript) return false;
+
   if (scripting.insertCSS) {
     try {
       await scripting.insertCSS({
@@ -114,9 +178,7 @@ async function _injectBanner(tabId, message, deps = {}) {
         files: ["content/nudge_banner.css"],
       });
     } catch {
-      // Some pages (chrome://, view-source:, sandboxed iframes) refuse
-      // both CSS and JS injection. We swallow and let the OS notification
-      // do the talking on those.
+      /* same swallow rationale as the overlay path above */
     }
   }
 
@@ -256,17 +318,28 @@ export async function fireNudge(
   }
 
   if (wantsBanner) {
-    bannerFired = await _injectBanner(tabId, nudge, deps);
+    bannerFired = await _injectOverlay(tabId, nudge, deps);
   }
 
   // Spoken nudge — opt-in. Reads the saved setting + the user's tone
   // each fire so a tone change in Settings takes effect immediately
   // without a page reload. Errors here don't fail the nudge; the
   // visual surfaces have already done the real work.
+  //
+  // When the overlay surface is active (the new default — see
+  // NUDGE_USE_LEGACY_BANNER), TTS is suppressed by default to avoid
+  // colliding with the cats-herded video's own audio. A user who
+  // explicitly wants both can opt in via `spokenNudgeWithOverlay` on
+  // their profile.
   try {
     if (await storage.getNudgeAudioEnabled()) {
       const profile = await storage.getProfile();
-      await speakNudge(nudge, profile.tone, deps);
+      const overlayActive = bannerFired && !NUDGE_USE_LEGACY_BANNER;
+      const allowDuringOverlay =
+        profile && profile.spokenNudgeWithOverlay === true;
+      if (!overlayActive || allowDuringOverlay) {
+        await speakNudge(nudge, profile.tone, deps);
+      }
     }
   } catch {
     /* never let a TTS hiccup break the nudge fire path */
