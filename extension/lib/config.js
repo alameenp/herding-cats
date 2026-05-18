@@ -56,9 +56,12 @@ export const THROTTLE_WINDOW_MS = 30_000;
 // long after the most recent fire before running handleTabUpdate; if
 // another onUpdated for the same tab arrives within the window, the
 // timer resets so only the final state is classified.
-// Previously 3_000; tightened to 1_500 for demo responsiveness — still
-// inside the safe band for SPA debouncing.
-export const TAB_UPDATE_DEBOUNCE_MS = 1_500;
+// Previously 3_000 → 1_500 → 500 (May 18 demo). 500 ms is the floor
+// for SPA debouncing: shorter and LinkedIn/Twitter route shuffles
+// re-fire /predict; longer and demo navigation feels sluggish. DEMO-
+// WEEK: revert to 1_500 post-demo (or 3_000 if SPA re-classifies
+// become annoying again).
+export const TAB_UPDATE_DEBOUNCE_MS = 500;
 
 // Threshold (seconds) before chrome.idle reports the user as idle.
 // Used both as the queryState window and the setDetectionInterval.
@@ -115,15 +118,19 @@ export const CLASSIFICATION_CACHE_TTL_MS = 30 * 60 * 1000;
 // notification firing. The window gives the user a chance to leave the
 // page on their own — many drift moments are quick "oh shoot, wrong tab"
 // corrections that don't need a nudge.
-// Previously 5_000; tightened to 2_000 for demo responsiveness — users
-// still get a grace window to course-correct on their own.
-export const NUDGE_DELAY_MS = 2_000;
+// Previously 5_000 → 2_000 → 500 (May 18 demo). Navigation-to-overlay
+// total budget at 500 ms is roughly: 500 ms tab debounce + ~1 s LLM
+// call (cached) + 500 ms nudge delay ≈ 2 s end-to-end. DEMO-WEEK:
+// revert to 2_000 post-demo so users get a real grace window to
+// course-correct before the overlay interrupts.
+export const NUDGE_DELAY_MS = 500;
 
-// Per-domain rate limit on nudges. One nudge per domain per hour stops
-// the extension from chiming every time the user re-opens Twitter.
-// Throttle is keyed by hostname (not canonical URL) so consecutive
-// distractions on the same domain don't pile up.
-export const NUDGE_THROTTLE_MS = 60 * 60 * 1000;
+// Per-domain rate limit on nudges. DEMO-WEEK: 30 s instead of 1 hr so
+// the presenter can re-demo the overlay on the same site without
+// waiting between takes. Revert to 60 * 60 * 1000 post-demo —
+// otherwise real users get nudged every 30 s on Twitter, which is
+// hostile UX.
+export const NUDGE_THROTTLE_MS = 30 * 1000;
 
 // Where the nudge surfaces:
 //   "os"       — chrome.notifications only (relies on the OS allowing them)
