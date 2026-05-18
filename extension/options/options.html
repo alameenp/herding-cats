@@ -39,6 +39,90 @@
           All changes saved
         </div>
 
+        <!--
+          Tri-state activity-mode toggle. Source of truth for
+          `settings.mode` (off|normal|strict). Click handler in
+          options.js syncs `strictModeEnabled` so consumers like
+          lib/strict-schedule.js keep working unchanged.
+          SVGs lifted from claude-code-prompts/specs/dashboard-pastel-v7.html
+          lines 1141–1200.
+        -->
+        <div class="mode-toggle" role="radiogroup" aria-label="Activity mode" id="modeToggle">
+          <button
+            type="button"
+            class="mode-cat"
+            data-mode="off"
+            role="radio"
+            aria-checked="false"
+            aria-label="Off — pause nudges"
+            title="Off — pause nudges"
+          >
+            <span class="cat-art" aria-hidden="true">
+              <svg width="32" height="38" viewBox="0 0 36 42" fill="none">
+                <path d="M 6 38 Q 4 24 8 18 Q 5 12 8 8 L 14 14 Q 18 12 22 14 L 28 8 Q 31 12 28 18 Q 32 24 30 38 Z"
+                      fill="#C8B8E5" stroke="#C8B8E5" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+                <path d="M 10 13 L 8 9 L 13 13 Z" fill="#9A87C5"/>
+                <path d="M 26 13 L 28 9 L 23 13 Z" fill="#9A87C5"/>
+                <path d="M 12 20 Q 14 21.6 16 20" stroke="#3A2E4D" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+                <path d="M 20 20 Q 22 21.6 24 20" stroke="#3A2E4D" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+                <path d="M 17 24 Q 18 25 19 24" stroke="#3A2E4D" stroke-width="1" fill="none" stroke-linecap="round"/>
+                <text x="30" y="6" font-family="DM Serif Display, serif" font-size="7" font-style="italic" fill="#9A8FB0" opacity="0.7">z</text>
+              </svg>
+            </span>
+            <span class="mode-label">Off</span>
+          </button>
+          <button
+            type="button"
+            class="mode-cat active"
+            data-mode="normal"
+            role="radio"
+            aria-checked="true"
+            aria-label="Normal — gentle nudges"
+            title="Normal — gentle nudges"
+          >
+            <span class="cat-art" aria-hidden="true">
+              <svg width="32" height="38" viewBox="0 0 36 42" fill="none">
+                <path d="M 6 38 Q 4 24 8 18 Q 5 12 8 8 L 14 14 Q 18 12 22 14 L 28 8 Q 31 12 28 18 Q 32 24 30 38 Z"
+                      fill="#D88FB0" stroke="#D88FB0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+                <path d="M 10 13 L 8 9 L 13 13 Z" fill="#B86A92"/>
+                <path d="M 26 13 L 28 9 L 23 13 Z" fill="#B86A92"/>
+                <ellipse cx="14" cy="20" rx="1.6" ry="2" fill="#3A2E4D"/>
+                <ellipse cx="22" cy="20" rx="1.6" ry="2" fill="#3A2E4D"/>
+                <circle cx="14.5" cy="19.3" r="0.6" fill="white"/>
+                <circle cx="22.5" cy="19.3" r="0.6" fill="white"/>
+                <path d="M 17 23.5 Q 18 24.5 19 23.5 Q 18.5 22.7 18 22.7 Q 17.5 22.7 17 23.5 Z" fill="#7A4A6A"/>
+                <path d="M 18 24.5 Q 16.8 26 15.5 25.3 M 18 24.5 Q 19.2 26 20.5 25.3" stroke="#3A2E4D" stroke-width="1" fill="none" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="mode-label">On</span>
+          </button>
+          <button
+            type="button"
+            class="mode-cat"
+            data-mode="strict"
+            role="radio"
+            aria-checked="false"
+            aria-label="Strict — redirect off-track pages"
+            title="Strict — redirect off-track pages"
+          >
+            <span class="cat-art" aria-hidden="true">
+              <svg width="32" height="38" viewBox="0 0 36 42" fill="none">
+                <path d="M 6 38 Q 4 24 8 18 Q 5 12 8 8 L 14 14 Q 18 12 22 14 L 28 8 Q 31 12 28 18 Q 32 24 30 38 Z"
+                      fill="#A8C0E0" stroke="#A8C0E0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+                <path d="M 10 13 L 8 9 L 13 13 Z" fill="#7A95C5"/>
+                <path d="M 26 13 L 28 9 L 23 13 Z" fill="#7A95C5"/>
+                <path d="M 11 17 L 15 18.2" stroke="#3A2E4D" stroke-width="1.2" stroke-linecap="round"/>
+                <path d="M 21 18.2 L 25 17" stroke="#3A2E4D" stroke-width="1.2" stroke-linecap="round"/>
+                <ellipse cx="14" cy="21" rx="2" ry="0.8" fill="#3A2E4D"/>
+                <ellipse cx="22" cy="21" rx="2" ry="0.8" fill="#3A2E4D"/>
+                <path d="M 17 24 Q 18 25 19 24 Q 18.5 23 18 23 Q 17.5 23 17 24 Z" fill="#5A7AAA"/>
+                <line x1="16.5" y1="26" x2="19.5" y2="26" stroke="#3A2E4D" stroke-width="1" stroke-linecap="round"/>
+              </svg>
+            </span>
+            <span class="mode-label">Strict</span>
+          </button>
+        </div>
+
         <button
           type="button"
           class="profile-button"
@@ -113,7 +197,16 @@
             <input id="newGoalStart" type="date" />
             <label class="small muted" for="newGoalEnd">End</label>
             <input id="newGoalEnd" type="date" />
-            <button class="primary" id="addGoalBtn">Add</button>
+            <button class="primary btn-with-paw" id="addGoalBtn">
+              <svg class="paw" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <ellipse cx="3.5" cy="5" rx="1.4" ry="1.7"/>
+                <ellipse cx="7.2" cy="3.2" rx="1.4" ry="1.7"/>
+                <ellipse cx="11" cy="4.2" rx="1.4" ry="1.7"/>
+                <ellipse cx="13.6" cy="7.2" rx="1.2" ry="1.4"/>
+                <path d="M 4.5 11.5 Q 4.5 8 8 8 Q 11.5 8 11.5 11.5 Q 11.5 14 8 14 Q 4.5 14 4.5 11.5 Z"/>
+              </svg>
+              <span>Add</span>
+            </button>
           </div>
           <p class="status" id="addGoalStatus"></p>
         </div>
@@ -132,7 +225,16 @@
         ></textarea>
         <div class="row notes-action-row">
           <span class="status" id="extract-status"></span>
-          <button id="extract-btn" class="primary">Extract goals</button>
+          <button id="extract-btn" class="primary btn-with-paw">
+            <svg class="paw" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <ellipse cx="3.5" cy="5" rx="1.4" ry="1.7"/>
+              <ellipse cx="7.2" cy="3.2" rx="1.4" ry="1.7"/>
+              <ellipse cx="11" cy="4.2" rx="1.4" ry="1.7"/>
+              <ellipse cx="13.6" cy="7.2" rx="1.2" ry="1.4"/>
+              <path d="M 4.5 11.5 Q 4.5 8 8 8 Q 11.5 8 11.5 11.5 Q 11.5 14 8 14 Q 4.5 14 4.5 11.5 Z"/>
+            </svg>
+            <span>Extract goals</span>
+          </button>
         </div>
         <div id="extract-suggestions" class="suggestions" hidden>
           <p class="muted small">
@@ -195,7 +297,8 @@
             </div>
             <!-- Chart-type toggle. Bar default, click pie to swap.
                  Both canvases live in .chart-stack below; the active
-                 one has its `hidden` attribute removed. -->
+                 one has its `hidden` attribute removed. Icons lifted
+                 from Pastel v7 spec (~line 1310). -->
             <div class="chart-type-toggle" role="group" aria-label="Chart type">
               <button
                 type="button"
@@ -204,7 +307,13 @@
                 aria-pressed="true"
                 aria-label="Bar chart"
                 title="Bar chart"
-              >▮▮</button>
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+                  <rect x="2" y="6.5" width="2.6" height="5.5" rx="0.6"/>
+                  <rect x="5.7" y="3" width="2.6" height="9" rx="0.6"/>
+                  <rect x="9.4" y="8" width="2.6" height="4" rx="0.6"/>
+                </svg>
+              </button>
               <button
                 type="button"
                 class="chart-toggle-btn"
@@ -212,7 +321,12 @@
                 aria-pressed="false"
                 aria-label="Pie chart"
                 title="Pie chart"
-              >◐</button>
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <circle cx="7" cy="7" r="5.2" stroke="currentColor" stroke-width="1.4"/>
+                  <path d="M 7 7 L 7 1.8 A 5.2 5.2 0 0 1 11.6 9.5 Z" fill="currentColor"/>
+                </svg>
+              </button>
             </div>
           </div>
           <div class="chart-stack">
@@ -222,12 +336,44 @@
                 No data for this period yet.
               </p>
             </div>
-            <div class="chart-wrap" data-chart-id="pie" hidden>
+            <div class="chart-wrap chart-wrap-pie" data-chart-id="pie" hidden>
               <canvas id="todayPie" aria-label="Today's category split"></canvas>
+              <!-- Donut center overlay. Absolutely positioned over the
+                   canvas; options.js renderTodayPie() fills #donutBig
+                   with the total minutes across the four categories. -->
+              <div class="donut-center" id="donutCenter" hidden>
+                <div class="big" id="donutBig">0m</div>
+                <div class="lab" id="donutLab">today</div>
+              </div>
               <p class="muted small chart-empty" id="todayPieEmpty" hidden>
                 No browsing tracked yet today.
               </p>
             </div>
+          </div>
+          <!-- Per-segment legend with times. Visible alongside the donut
+               (the Chart.js built-in legend is suppressed in JS). Values
+               are filled by renderTodayPie(). -->
+          <div class="chart-legend" id="chartLegend">
+            <span class="item">
+              <span class="sw" data-cat="productive"></span>
+              Productive
+              <span class="val" data-legend="productive">0m</span>
+            </span>
+            <span class="item">
+              <span class="sw" data-cat="neutral"></span>
+              Neutral
+              <span class="val" data-legend="neutral">0m</span>
+            </span>
+            <span class="item">
+              <span class="sw" data-cat="unproductive"></span>
+              Off-track
+              <span class="val" data-legend="unproductive">0m</span>
+            </span>
+            <span class="item">
+              <span class="sw" data-cat="essential"></span>
+              Essential
+              <span class="val" data-legend="essential">0m</span>
+            </span>
           </div>
         </section>
 
@@ -249,7 +395,16 @@
             ></div>
           </div>
           <div class="row summary-action">
-            <button class="primary" id="summarizeBtn">Summarize my day</button>
+            <button class="primary btn-with-paw" id="summarizeBtn">
+              <svg class="paw" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <ellipse cx="3.5" cy="5" rx="1.4" ry="1.7"/>
+                <ellipse cx="7.2" cy="3.2" rx="1.4" ry="1.7"/>
+                <ellipse cx="11" cy="4.2" rx="1.4" ry="1.7"/>
+                <ellipse cx="13.6" cy="7.2" rx="1.2" ry="1.4"/>
+                <path d="M 4.5 11.5 Q 4.5 8 8 8 Q 11.5 8 11.5 11.5 Q 11.5 14 8 14 Q 4.5 14 4.5 11.5 Z"/>
+              </svg>
+              <span>Summarize my day</span>
+            </button>
             <span class="status" id="summarizeStatus"></span>
           </div>
           <p class="muted small" id="summarizeQuota"></p>
@@ -420,13 +575,25 @@
 
           <section class="modal-section" data-section="strict-mode">
             <h3 class="modal-section-title">Strict mode</h3>
-            <label class="tone-option" for="strictModeEnabled">
+            <!--
+              The legacy strict-mode checkbox lived here. PR 21 Phase A
+              moves the source of truth to the topbar tri-state toggle
+              (#modeToggle); `strictModeEnabled` is now kept in sync
+              by options.js so existing consumers (strict-schedule.js,
+              maybeHandleStrictMode) keep working. The element is
+              retained as `hidden` so the autosave loop's
+              `.profile-modal input` selector still finds it (the
+              persistAllSettings helper reads it) — removing it would
+              require a parallel refactor of persistAllSettings.
+            -->
+            <label class="tone-option" for="strictModeEnabled" hidden>
               <input type="checkbox" id="strictModeEnabled" />
               <span>Strict mode</span>
             </label>
             <p class="muted small strict-warning">
               Off-track pages get redirected to a "stay on task" page. 5 min
               escape per site, with more frequent nudges in that window.
+              Toggle Strict from the cat icons in the top bar.
             </p>
 
             <div class="schedules-section" id="strictSchedules">

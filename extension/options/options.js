@@ -256,6 +256,45 @@ async function consumeGoalPrefill(storage) {
 // Settings (left column)
 // ---------------------------------------------------------------------------
 
+// Valid values for the tri-state mode toggle. Anything else in storage
+// is treated as "normal" so a hand-edited junk value doesn't lock the
+// user out of the UI.
+const VALID_MODES = ["off", "normal", "strict"];
+
+// Stamp the active class onto whichever mode-cat button matches the
+// argument. Idempotent — safe to call on every render.
+function _renderModeToggle(mode) {
+  const buttons = document.querySelectorAll("#modeToggle .mode-cat");
+  for (const btn of buttons) {
+    const isActive = btn.dataset.mode === mode;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-checked", String(isActive));
+  }
+}
+
+// Resolve the mode from current settings, migrating from the legacy
+// `strictModeEnabled` boolean when a returning user has no `mode`
+// field yet. Persists the derived value so the next read is clean and
+// the popup / other surfaces see the same shape.
+//
+// We inspect the *raw* stored settings (not the DEFAULT_SETTINGS-merged
+// view) so a returning user who only has `strictModeEnabled: true` in
+// storage still triggers the derivation — the merged view would always
+// report `mode: "normal"` because that's the default.
+//
+// Exported so the migration logic can be exercised by a unit test
+// without standing up the full DOM.
+export async function _resolveAndPersistMode(storage) {
+  const raw = (await storage.get("settings", {})) || {};
+  if (VALID_MODES.includes(raw.mode)) return raw.mode;
+  const derived = raw.strictModeEnabled ? "strict" : "normal";
+  await storage.setSettings({
+    mode: derived,
+    strictModeEnabled: derived === "strict",
+  });
+  return derived;
+}
+
 async function renderSettings(storage) {
   const s = await storage.getSettings();
   document.getElementById("backendUrl").value = s.backendUrl || "";
@@ -713,26 +752,54 @@ function _fmtMinutes(min) {
   return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
 }
 
+// Format minutes for the per-segment legend on the donut. Compact form
+// matches the Pastel v7 spec (`4m`, `1h 12m`, `0m`) — keep the donut
+// legend short so the four rows stay tidy.
+function _fmtMinutesShort(min) {
+  const m = Math.round(Number(min) || 0);
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
+}
+
 async function renderTodayPie(storage) {
   const bucket = await getTodayCategoryMinutes(storage);
   const isEmpty = shouldShowTodayEmpty(bucket);
   const empty = document.getElementById("todayPieEmpty");
   const totalEl = document.getElementById("todayPieTotal");
+  const donutCenter = document.getElementById("donutCenter");
+  const donutBig = document.getElementById("donutBig");
 
   // Toggle the overlay text + subtitle from the same predicate so they
   // can never disagree (subtitle visible while "no data" overlay shows
   // would be the obvious bug). Both are gated on isEmpty rather than
   // conditional render so the chart canvas itself stays in the DOM.
   empty.hidden = !isEmpty;
+  // Update the legend every render. Hidden via CSS' --soft text when
+  // empty; the value just reads "0m" which is honest for that state.
+  for (const c of CATEGORIES) {
+    const el = document.querySelector(`[data-legend="${c}"]`);
+    if (el) el.textContent = _fmtMinutesShort(Number(bucket[c] || 0));
+  }
   if (isEmpty) {
     totalEl.textContent = "";
+    if (donutCenter) donutCenter.hidden = true;
     if (charts.today) {
       charts.today.destroy();
       charts.today = null;
     }
     return;
   }
-  totalEl.textContent = `${_fmtMinutes(totalMinutes(bucket))} tracked today`;
+  const total = totalMinutes(bucket);
+  totalEl.textContent = `${_fmtMinutes(total)} tracked today`;
+  // Populate the donut center overlay. Lives over the canvas (CSS
+  // position:absolute) so it sits in the doughnut's hole — Chart.js
+  // doesn't natively render a center label.
+  if (donutCenter && donutBig) {
+    donutBig.textContent = _fmtMinutesShort(total);
+    donutCenter.hidden = false;
+  }
 
   const data = {
     labels: CATEGORIES.map((c) => CATEGORY_LABELS[c]),
@@ -760,11 +827,9 @@ async function renderTodayPie(storage) {
       maintainAspectRatio: false,
       cutout: "60%",
       plugins: {
-        legend: {
-          display: true,
-          position: "bottom",
-          labels: { color: "#A8B5D1", font: { size: 11 }, boxWidth: 10 },
-        },
+        // Built-in legend off — we own the legend markup in HTML so the
+        // typography matches the Pastel v7 spec (mono values, --ink).
+        legend: { display: false },
         tooltip: {
           callbacks: {
             label: (ctx) => `${ctx.label}: ${_fmtMinutes(ctx.parsed)}`,
@@ -1692,6 +1757,48 @@ async function main() {
 
   _profileBtn?.addEventListener("click", _openProfileModal);
   _profileClose?.addEventListener("click", _closeProfileModal);
+
+  // ---- Mode toggle (topbar) ------------------------------------------
+  // Source of truth for `settings.mode`. On first dashboard load for a
+  // returning user we derive the value from the legacy
+  // `strictModeEnabled` boolean and persist it; clicks here update
+  // both `mode` and `strictModeEnabled` together so consumers like
+  // strict-schedule.js alarms keep working without refactor.
+  const _initialMode = await _resolveAndPersistMode(storage);
+  _renderModeToggle(_initialMode);
+  // Keep the hidden strict-mode checkbox in the Profile modal in sync
+  // so persistAllSettings reads the right value on the next autosave.
+  const _strictCb = document.getElementById("strictModeEnabled");
+  if (_strictCb) _strictCb.checked = _initialMode === "strict";
+
+  for (const btn of document.querySelectorAll("#modeToggle .mode-cat")) {
+    btn.addEventListener("click", async () => {
+      const next = btn.dataset.mode;
+      if (!VALID_MODES.includes(next)) return;
+      const before = await storage.getSettings();
+      const wasStrict = Boolean(before.strictModeEnabled);
+      const willStrict = next === "strict";
+      await storage.setSettings({
+        mode: next,
+        strictModeEnabled: willStrict,
+      });
+      // Mirror the change into the modal's hidden checkbox so the
+      // autosave loop doesn't undo us on the next persist.
+      if (_strictCb) _strictCb.checked = willStrict;
+      // If strict-mode actually flipped, run through recordManualOverride
+      // so a click against an active schedule registers the override
+      // window — same semantics the legacy checkbox had.
+      if (wasStrict !== willStrict) {
+        try {
+          await recordManualOverride(willStrict, storage);
+        } catch (err) {
+          console.warn("[herding-cats options] recordManualOverride failed", err);
+        }
+      }
+      _renderModeToggle(next);
+    });
+  }
+
   _profileBackdrop?.addEventListener("click", (e) => {
     if (e.target === _profileBackdrop) _closeProfileModal();
   });
