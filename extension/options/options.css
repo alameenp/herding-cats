@@ -1506,3 +1506,40 @@ button.primary:disabled {
   font-size: 12px;
   color: var(--mute);
 }
+.developer-disclosure > summary:hover {
+  color: var(--ink);
+}
+/* Form controls inside the disclosure inherit the modal-section
+   visual language — labels small + muted, inputs full-width with a
+   soft pastel border. Block-level labels create the same stacked
+   rhythm the rest of the profile modal uses. */
+.developer-disclosure[open] > *:not(summary) {
+  margin-top: 8px;
+}
+.developer-disclosure label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+  margin: 10px 0 4px;
+}
+.developer-disclosure input[type="url"],
+.developer-disclosure input[type="password"] {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line-soft, var(--line));
+  border-radius: 6px;
+}
+.developer-disclosure input[type="url"]:focus,
+.developer-disclosure input[type="password"]:focus {
+  outline: none;
+  border-color: var(--accent-deep, var(--ink));
+}
+.developer-disclosure .row {
+  margin-top: 12px;
+}

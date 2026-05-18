@@ -641,25 +641,21 @@
             </div>
           </section>
 
-          <section class="modal-section" data-section="backend">
-            <h3 class="modal-section-title">Backend</h3>
-            <label for="backendUrl">URL</label>
-            <input id="backendUrl" type="url" />
-            <label for="userApiKey">Your API key</label>
-            <input id="userApiKey" type="password" placeholder="sk-..." />
-            <div class="row">
-              <button id="testConnection">Test connection</button>
-              <span class="status" id="connStatus"></span>
-            </div>
-          </section>
-
           <section class="modal-section" data-section="developer">
             <details class="developer-disclosure">
               <summary>Developer settings</summary>
               <p class="modal-help-text muted small">
-                Advanced flags and debugging tools. Stub for now — to be
-                filled in a future PR.
+                Custom backend URL and BYO API key. Most users don't need to
+                touch these — the default backend just works.
               </p>
+              <label for="backendUrl">Backend URL</label>
+              <input id="backendUrl" type="url" />
+              <label for="userApiKey">Your API key</label>
+              <input id="userApiKey" type="password" placeholder="sk-..." />
+              <div class="row">
+                <button id="testConnection">Test connection</button>
+                <span class="status" id="connStatus"></span>
+              </div>
             </details>
           </section>
 
