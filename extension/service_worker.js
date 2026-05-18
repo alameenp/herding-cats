@@ -1041,6 +1041,12 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
   const storage = deps.storage || new Storage();
   if (!(await storage.isEnabled())) return;
 
+  // OFF mode = pause everything. No /predict call, no event logging, no
+  // tabResult write, no nudges, no strict redirect. Badge from the prior
+  // classification stays until the user flips back to NORMAL/STRICT.
+  const settings = await storage.getSettings();
+  if (settings.mode === "off") return;
+
   // Static essentiality filter — short-circuits the entire predict path
   // (no cache lookup, no LLM call, no /predict request). Catches the
   // obvious cases (banks, .gov, MyChart) that should never see a nudge.

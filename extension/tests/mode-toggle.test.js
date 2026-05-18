@@ -5,11 +5,16 @@ import { Storage } from "../lib/storage.js";
 
 // PR #21 Phase A — tri-state mode toggle.
 //
+// OFF semantic: pause EVERYTHING. handleTabUpdate returns early before
+// the /predict call, event logging, tabResult write, nudge firing, and
+// strict-mode redirect. The late guards inside maybeHandleStrictMode +
+// the fireNudge call sites remain as defense-in-depth — they short-
+// circuit the same way if anything ever reaches them in OFF.
+//
 // These specs cover:
-//   1. The OFF-mode guard inside maybeHandleStrictMode (no redirect, no
-//      cooldown nudge — classification + event logging continue at the
-//      handleTabUpdate level above this function, which is verified by
-//      the existing service_worker.test.js handleTabUpdate tests).
+//   1. The OFF-mode defense-in-depth guard inside maybeHandleStrictMode
+//      (would short-circuit if reached, though handleTabUpdate's early
+//      return normally prevents reaching it).
 //   2. The legacy storage migration: a returning user with the old
 //      `strictModeEnabled` boolean but no `mode` field gets `mode`
 //      derived + persisted on first dashboard load.
