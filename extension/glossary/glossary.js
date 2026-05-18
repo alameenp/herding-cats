@@ -8,9 +8,11 @@
 // exported so they can be unit-tested without a DOM.
 
 import { GlossaryStore } from "../lib/glossary.js";
+import { Storage } from "../lib/storage.js";
 
 const SEARCH_DEBOUNCE_MS = 150;
 const DEFINITION_PREVIEW_CHARS = 180;
+const VALID_MODES = ["off", "normal", "strict"];
 
 // Lazy-init: pure-helper imports (tests, design preview via file://)
 // must not trigger a chrome.storage.local resolution. `main()` builds
@@ -526,6 +528,57 @@ function wireModal() {
 }
 
 // =============================================================================
+// Topbar — mode toggle + profile button
+// =============================================================================
+//
+// Mirrors history.js / popup.js / options.js so all four surfaces read
+// and write the same settings.mode field. Kept inline (rather than
+// extracted) until the topbar partial is hoisted (PR 21 follow-up).
+
+function _renderModeToggle(mode) {
+  for (const btn of document.querySelectorAll("#modeToggle .mode-cat")) {
+    const isActive = btn.dataset.mode === mode;
+    btn.classList.toggle("active", isActive);
+    btn.setAttribute("aria-checked", String(isActive));
+  }
+}
+
+async function _resolveAndPersistMode(storage) {
+  const raw = (await storage.get("settings", {})) || {};
+  if (VALID_MODES.includes(raw.mode)) return raw.mode;
+  const derived = raw.strictModeEnabled ? "strict" : "normal";
+  await storage.setSettings({
+    mode: derived,
+    strictModeEnabled: derived === "strict",
+  });
+  return derived;
+}
+
+async function _initModeToggle(storage) {
+  const initialMode = await _resolveAndPersistMode(storage);
+  _renderModeToggle(initialMode);
+  for (const btn of document.querySelectorAll("#modeToggle .mode-cat")) {
+    btn.addEventListener("click", async () => {
+      const next = btn.dataset.mode;
+      if (!VALID_MODES.includes(next)) return;
+      await storage.setSettings({
+        mode: next,
+        strictModeEnabled: next === "strict",
+      });
+      _renderModeToggle(next);
+    });
+  }
+}
+
+function _wireProfileButton() {
+  // Profile modal lives on the dashboard; clicking here navigates there.
+  const btn = document.getElementById("profileButton");
+  btn?.addEventListener("click", () => {
+    window.location.href = "../options/options.html";
+  });
+}
+
+// =============================================================================
 // Bootstrap
 // =============================================================================
 
@@ -534,6 +587,12 @@ async function main() {
   wireSearch();
   wireModal();
   await loadAndRender();
+
+  const storage = new Storage();
+  _wireProfileButton();
+  _initModeToggle(storage).catch((err) => {
+    console.error("[herding-cats][glossary] mode toggle init failed", err);
+  });
 
   // Cross-tab sync — saving in another tab updates this one without a reload.
   try {
