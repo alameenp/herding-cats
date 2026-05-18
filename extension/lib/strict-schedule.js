@@ -305,7 +305,17 @@ export async function applySchedulesNow(storage, now) {
     return { applied: false, reason: "already_in_state", desired, current };
   }
 
-  await s.setSettings({ strictModeEnabled: desired });
+  // Phase A (PR #111) made `settings.mode` the tri-state source of truth
+  // for the dashboard topbar toggle. The invariant is
+  // `strictModeEnabled === (mode === "strict")`, so when a schedule alarm
+  // flips strict on/off it must move BOTH fields in lock-step. We only
+  // touch `mode` here if the previous value was "normal"/"strict" —
+  // `mode === "off"` is a deliberate user choice (no nudges, no redirect)
+  // and the schedule shouldn't override it.
+  const prevMode = String(settings.mode || "normal");
+  const modePatch =
+    prevMode === "off" ? {} : { mode: desired ? "strict" : "normal" };
+  await s.setSettings({ strictModeEnabled: desired, ...modePatch });
   return { applied: true, desired, previous: current };
 }
 
@@ -333,12 +343,22 @@ export async function recordManualOverride(newValue, storage, now) {
   const scheduledNow = _currentStateFromSchedules(schedules, new Date(clock));
   const next = _computeNextTransition(schedules, new Date(clock));
 
+  // Phase A invariant: keep `mode` in sync with `strictModeEnabled`
+  // unless the user has explicitly chosen `mode === "off"` (quiet
+  // tracking — no nudges, no redirect). In that case, leave `mode`
+  // alone; the user's OFF choice supersedes any strict toggle.
+  const settings = await s.getSettings();
+  const prevMode = String(settings.mode || "normal");
+  const modePatch =
+    prevMode === "off" ? {} : { mode: newValue ? "strict" : "normal" };
+
   if (scheduledNow !== Boolean(newValue) && next) {
     // User is fighting an active (or active-by-absence) schedule AND
     // there's an upcoming transition to anchor the override to. Hold.
     await s.setSettings({
       strictModeEnabled: Boolean(newValue),
       overrideUntil: next.at,
+      ...modePatch,
     });
     return next.at;
   }
@@ -347,6 +367,7 @@ export async function recordManualOverride(newValue, storage, now) {
   await s.setSettings({
     strictModeEnabled: Boolean(newValue),
     overrideUntil: 0,
+    ...modePatch,
   });
   return 0;
 }

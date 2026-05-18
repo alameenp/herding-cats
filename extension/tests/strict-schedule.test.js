@@ -516,6 +516,80 @@ describe("recordManualOverride", () => {
 });
 
 // ---------------------------------------------------------------------------
+// PR21B — mode-sync invariant. Phase A (PR #111) introduced the tri-state
+// `settings.mode`; the invariant is `strictModeEnabled === (mode === "strict")`
+// except when `mode === "off"` (quiet-tracking, deliberate user choice).
+// Schedule-driven transitions and manual overrides must both maintain this.
+// ---------------------------------------------------------------------------
+
+describe("PR21B — mode/strictModeEnabled sync (Phase A invariant)", () => {
+  let storage;
+  beforeEach(() => {
+    storage = new Storage(fakeChromeStorage());
+  });
+
+  it("applySchedulesNow sets mode='strict' when turning strict ON", async () => {
+    await addSchedule(_schedule({ id: "work" }), storage);
+    await storage.setSettings({ mode: "normal", strictModeEnabled: false });
+    const now = _local(2026, 5, 11, 10, 0).getTime();
+    await applySchedulesNow(storage, now);
+    const s = await storage.getSettings();
+    expect(s.strictModeEnabled).toBe(true);
+    expect(s.mode).toBe("strict");
+  });
+
+  it("applySchedulesNow sets mode='normal' when turning strict OFF", async () => {
+    await addSchedule(_schedule({ id: "work" }), storage);
+    await storage.setSettings({ mode: "strict", strictModeEnabled: true });
+    const now = _local(2026, 5, 11, 20, 0).getTime(); // outside window
+    await applySchedulesNow(storage, now);
+    const s = await storage.getSettings();
+    expect(s.strictModeEnabled).toBe(false);
+    expect(s.mode).toBe("normal");
+  });
+
+  it("applySchedulesNow leaves mode='off' alone (user's quiet-tracking choice wins)", async () => {
+    await addSchedule(_schedule({ id: "work" }), storage);
+    await storage.setSettings({ mode: "off", strictModeEnabled: false });
+    const now = _local(2026, 5, 11, 10, 0).getTime();
+    await applySchedulesNow(storage, now);
+    const s = await storage.getSettings();
+    // strictModeEnabled still flips to match the schedule, but mode
+    // stays "off" — the user opted out of nudges/redirects entirely.
+    expect(s.mode).toBe("off");
+  });
+
+  it("recordManualOverride syncs mode when user manually toggles strict ON", async () => {
+    await addSchedule(_schedule({ id: "work" }), storage);
+    await storage.setSettings({ mode: "normal", strictModeEnabled: false });
+    const now = _local(2026, 5, 11, 20, 0).getTime(); // outside window
+    await recordManualOverride(true, storage, now);
+    const s = await storage.getSettings();
+    expect(s.strictModeEnabled).toBe(true);
+    expect(s.mode).toBe("strict");
+  });
+
+  it("recordManualOverride syncs mode when user manually toggles strict OFF", async () => {
+    await addSchedule(_schedule({ id: "work" }), storage);
+    await storage.setSettings({ mode: "strict", strictModeEnabled: true });
+    const now = _local(2026, 5, 11, 10, 0).getTime(); // inside window
+    await recordManualOverride(false, storage, now);
+    const s = await storage.getSettings();
+    expect(s.strictModeEnabled).toBe(false);
+    expect(s.mode).toBe("normal");
+  });
+
+  it("recordManualOverride leaves mode='off' alone", async () => {
+    await addSchedule(_schedule({ id: "work" }), storage);
+    await storage.setSettings({ mode: "off", strictModeEnabled: false });
+    const now = _local(2026, 5, 11, 10, 0).getTime();
+    await recordManualOverride(true, storage, now);
+    const s = await storage.getSettings();
+    expect(s.mode).toBe("off");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // wireUpScheduleAlarms — chrome.alarms integration. Asserts we register
 // exactly one alarm at the right time, and that we clear the prior alarm
 // before recomputing.
