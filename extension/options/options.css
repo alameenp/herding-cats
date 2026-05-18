@@ -105,6 +105,61 @@ body {
   box-shadow: 0 0 0 3px rgba(216, 143, 176, 0.18);
 }
 
+/* ----------------------------------------------------------------
+ * Tri-state mode toggle (Off / Normal / Strict) — topbar right slot.
+ * Styles lifted from Pastel v7 spec lines 466-502 and remapped:
+ *   --tabby      → --accent
+ *   --tabby-deep → --accent-deep
+ * Scoped under .topbar to avoid colliding with any other .mode-*
+ * selector in the codebase.
+ * ---------------------------------------------------------------- */
+.topbar .mode-toggle {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.topbar .mode-cat {
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  padding: 6px 10px 4px;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  opacity: 0.42;
+  font-family: inherit;
+  transition: opacity 240ms ease, transform 240ms ease,
+              background 240ms ease, border-color 240ms ease,
+              box-shadow 240ms ease;
+}
+.topbar .mode-cat:hover {
+  opacity: 0.78;
+  transform: translateY(-2px);
+  background: transparent;
+}
+.topbar .mode-cat.active {
+  opacity: 1;
+  background: var(--paper);
+  border-color: var(--line);
+  box-shadow: 0 2px 8px rgba(58, 46, 77, 0.07);
+}
+.topbar .mode-cat .mode-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+  color: var(--soft);
+  transition: color 240ms ease;
+}
+.topbar .mode-cat.active .mode-label { color: var(--accent); }
+.topbar .mode-cat.active[data-mode="off"] .mode-label { color: var(--mute); }
+.topbar .mode-cat.active[data-mode="strict"] .mode-label { color: var(--accent-deep); }
+.topbar .mode-cat .cat-art {
+  display: inline-flex;
+}
+
 /* Topbar autosave indicator. Inherits the .saving/.saved/.error
  * state colors below; this just reshapes it for the topbar slot. */
 .topbar .autosave-status {
@@ -289,7 +344,7 @@ button:disabled:hover { background: var(--cream); }
 
 button.primary {
   background: var(--accent);
-  /* Dark text on amber — white-on-amber fails AA contrast. */
+  /* Dark text on the mauve accent — white fails AA contrast. */
   color: var(--text-on-accent);
   border-color: var(--accent);
   font-weight: 600;
@@ -301,6 +356,19 @@ button.primary:hover {
 button.primary:disabled {
   background: var(--accent);
   border-color: var(--accent);
+}
+
+/* Primary buttons that lead with a paw SVG (Add goal, Extract goals,
+ * Summarize my day). The SVG inherits `currentColor`, so it picks up
+ * the --ink button text automatically. */
+.btn-with-paw {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.btn-with-paw .paw {
+  flex: none;
+  vertical-align: middle;
 }
 
 .row {
@@ -736,12 +804,15 @@ button.primary:disabled {
   padding: 0;
 }
 .chart-toggle-btn[aria-pressed="true"] {
-  background: var(--paper);
+  background: var(--accent-rail);
   color: var(--ink);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 .chart-toggle-btn:hover:not([aria-pressed="true"]) {
   color: var(--ink);
+}
+.chart-toggle-btn svg {
+  display: block;
 }
 
 .chart-stack {
@@ -749,6 +820,71 @@ button.primary:disabled {
 }
 [data-chart-id][hidden] {
   display: none;
+}
+
+/* The pie chart-wrap needs position:relative so the donut center
+ * overlay can absolutely-position over the canvas geometric center. */
+.chart-wrap-pie {
+  position: relative;
+}
+.donut-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  z-index: 1;
+}
+.donut-center .big {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--ink);
+}
+.donut-center .lab {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--soft);
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+/* Per-segment legend that sits below the chart. The Chart.js built-in
+ * legend is suppressed so we own the layout + typography here. */
+.chart-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 16px;
+  font-size: 12.5px;
+  color: var(--mute);
+  margin: 12px 0 0;
+}
+.chart-legend .item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.chart-legend .sw {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex: none;
+}
+.chart-legend .sw[data-cat="productive"]   { background: #7A9B7A; }
+.chart-legend .sw[data-cat="neutral"]      { background: #A8B5D1; }
+.chart-legend .sw[data-cat="unproductive"] { background: #C68B4F; }
+.chart-legend .sw[data-cat="essential"]    { background: #5B7FB8; }
+.chart-legend .val {
+  font-family: var(--font-mono);
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-left: auto;
 }
 
 .summary-text {

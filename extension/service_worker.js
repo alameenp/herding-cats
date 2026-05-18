@@ -342,6 +342,11 @@ export async function maybeHandleStrictMode(
   deps = {},
 ) {
   const settings = await storage.getSettings();
+  // OFF mode short-circuits the strict-redirect path entirely. Classification
+  // still ran (the caller already wrote tabResult + event); we just don't act
+  // on it. Same intent as the fireNudge guard below — tracking, no
+  // interruption.
+  if (settings.mode === "off") return { handled: false, action: "noop" };
   if (!settings.strictModeEnabled) return { handled: false, action: "noop" };
   // Essential pages always win — the user is paying their bills, not
   // doomscrolling. Only the LLM verdict's is_essential flag is checked
@@ -1091,7 +1096,12 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
       cached,
       deps,
     );
+    // OFF-mode guard: classification + tabResult still flow (popup verdict,
+    // History view), but no nudges fire. Read settings once and gate both
+    // the cache-hit and post-predict fireNudge call sites.
+    const settingsForMode = await storage.getSettings();
     if (
+      settingsForMode.mode !== "off" &&
       !strict.handled &&
       cached &&
       cached.classification === "UNPRODUCTIVE" &&
@@ -1183,7 +1193,11 @@ export async function handleTabUpdate(tabId, tab, deps = {}) {
     // nudge, throttle, essentiality) live inside fireNudge so this call
     // site stays a one-liner. Don't await — the 5 s delay would block
     // the next navigation handler; let it run in the background.
+    // OFF mode short-circuits — tracking continues (we already wrote the
+    // event above) but the user asked for quiet.
+    const settingsForMode = await storage.getSettings();
     if (
+      settingsForMode.mode !== "off" &&
       !strict.handled &&
       result &&
       result.classification === "UNPRODUCTIVE" &&

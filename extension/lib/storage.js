@@ -59,6 +59,17 @@ const DEFAULT_SETTINGS = {
   // Defaults below match the spec; surfaced via options.js so a power
   // user can hand-edit them in chrome.storage if they want.
   strictModeEnabled: false,
+  // Tri-state activity mode (Pastel v7 dashboard toggle).
+  //   "off"     — classification still runs, but no nudges fire and
+  //               no strict redirect happens. Quiet-tracking mode.
+  //   "normal"  — gentle nudges, no redirect. Default.
+  //   "strict"  — nudges + redirect off-track pages to strict.html.
+  // `strictModeEnabled` stays in storage and is kept in sync
+  // (`mode === "strict"`) so existing consumers (strict-schedule.js
+  // alarms, maybeHandleStrictMode) keep working without refactor.
+  // On first dashboard load for a returning user, options.js derives
+  // `mode` from the legacy `strictModeEnabled` boolean.
+  mode: "normal",
   strictModeCooldownMs: 5 * 60 * 1000,
   strictModeNudgeFrequencyMs: 90 * 1000,
   // Manual-override timestamp (ms epoch). Set by recordManualOverride
