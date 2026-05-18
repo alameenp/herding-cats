@@ -601,7 +601,16 @@ async function scheduleDailySummaryAlarm() {
 // registering listeners against a non-existent chrome.* runtime.
 if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
   chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-    if (changeInfo.status !== "complete") return;
+    // Fire on EITHER a full-page complete (regular navigation) OR a
+    // pushState URL change (SPA routing — YouTube clicking a video from
+    // search results, Twitter scrolling between tweets, etc.). For SPA
+    // changes Chrome fires this listener with changeInfo.url set but
+    // changeInfo.status NOT "complete"; the prior status-only guard
+    // skipped those events and the user had to reload the page to get
+    // a fresh classification. The TAB_UPDATE_DEBOUNCE_MS debounce
+    // downstream coalesces rapid successive URL changes so we don't
+    // over-classify on every keystroke in a search bar.
+    if (changeInfo.status !== "complete" && !changeInfo.url) return;
     debouncedTabUpdate(tabId, tab);
   });
 
