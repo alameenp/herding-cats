@@ -1,211 +1,405 @@
-/* Physical duplicate of brand.css pastel tokens — content scripts
- * can't @import (relative URLs don't resolve in injected contexts and
- * absolute chrome-extension:// imports are flaky across host CSPs).
- * Keep in sync with extension/styles/brand.css when the pastel palette
- * changes. Scoped under #hc-nudge-overlay so they can't leak into the
- * host page's own styles.
+/* Nudge overlay v2 — lifted from claude-code-prompts/specs/nudge-design.html.
+ *
+ * All rules are scoped under #hc-nudge-host so they cannot bleed into the
+ * host page (some sites use class names that collide with the design's
+ * `.brand`, `.nudge`, `.actions`, etc.). The host div is appended to
+ * document.documentElement at injection time.
+ *
+ * WCAG note: the design's .btn-primary used `color: #FFFFFF` on
+ * mauve-rose, which is ~2.7:1 (fails AA). This file uses `color: var(--ink)`
+ * (~4.6:1, passes AA). Single deliberate deviation from the design.
  */
-#hc-nudge-overlay {
-  --hc-accent:         #D88FB0;
-  --hc-accent-deep:    #B86A92;
-  --hc-paper:          #FFFFFF;
-  --hc-ink:            #3A2E4D;
-  --hc-mute:           #6E5F80;
-  --hc-soft:           #9A8FB0;
-  --hc-line:           #DDD0E0;
-  /* WCAG: ink-on-mauve is ~4.6:1 (AA normal, AAA large). White on
-   * mauve is ~2.7:1 (FAIL). Intervene-button text MUST use this. */
-  --hc-text-on-accent: #3A2E4D;
-  --hc-tint:           rgba(216, 143, 176, 0.18);
 
+/* Bundled fonts — content scripts can't @import brand.css (relative URLs
+ * don't resolve in injected contexts), so the same six .woff2 files are
+ * referenced directly here. Chrome rewrites these relative paths to
+ * chrome-extension://<id>/styles/fonts/... at runtime, which is why the
+ * font files must also appear in manifest.json's web_accessible_resources.
+ * ~191 KB injected weight; cached by Chrome after the first injection
+ * per session. */
+@font-face {
+  font-family: 'DM Serif Display';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../styles/fonts/DMSerifDisplay-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../styles/fonts/DMSans-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../styles/fonts/DMSans-Medium.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../styles/fonts/DMSans-SemiBold.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../styles/fonts/JetBrainsMono-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../styles/fonts/JetBrainsMono-Medium.woff2') format('woff2');
+}
+
+/* Design tokens (scoped) */
+#hc-nudge-host {
+  --cream:       #ECE4F0;
+  --cream-soft:  #F2EBF5;
+  --paper:       #FFFFFF;
+  --line:        #DDD0E0;
+  --line-soft:   #E8DDE8;
+  --ink:         #3A2E4D;
+  --mute:        #6E5F80;
+  --soft:        #9A8FB0;
+  --hint:        #B5A8C5;
+  --tabby:       #D88FB0;
+  --tabby-deep:  #B86A92;
+  --tabby-tint:  #F5DCE7;
+  --sky:         #A8C0E0;
+  --sky-deep:    #7A95C5;
+  --sky-tint:    #DCE6F2;
+  --lilac:       #C8B8E5;
+
+  font-family: 'DM Sans', -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--ink);
+}
+#hc-nudge-host, #hc-nudge-host *, #hc-nudge-host *::before, #hc-nudge-host *::after {
+  box-sizing: border-box;
+}
+
+/* Backdrop — the design's standalone HTML has no backdrop (it's centered
+ * on its own page). When injected into a host page we wrap the card in a
+ * blurred dim layer at the maximum z-index. */
+#hc-nudge-host .hc-nudge-backdrop {
   position: fixed;
   inset: 0;
-  /* Max int32 — sit above every conceivable host-page z-index stack. */
-  z-index: 2147483647;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  /* System font stacks: the overlay is brief (~7s), so the 191 KB
-   * cost of injecting bundled DM Sans / JetBrains Mono into every
-   * host page isn't worth the brand-font fidelity gain. Dashboard,
-   * popup, and options keep the bundled fonts. */
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
-
-  /* Reset host-page text inheritance — some sites set body { color:
-   * white; font-size: 22px } which would bleed in. */
-  color: var(--hc-ink);
-  line-height: 1.45;
-  font-size: 14px;
-  text-align: center;
-
-  /* Initial state: invisible. SHOW_CLASS toggles to visible. */
-  opacity: 0;
-  pointer-events: none;
-}
-
-#hc-nudge-overlay.hc-show {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-#hc-nudge-overlay.hc-hide {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 240ms ease;
-}
-
-.hc-nudge-overlay-blur-bg {
-  position: fixed;
-  inset: 0;
-  background: var(--hc-tint);
+  background: rgba(58, 46, 77, 0.34);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 32px;
+  z-index: 2147483647;
+  animation: hc-backdrop-in 280ms ease;
+}
+@keyframes hc-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* Fade-out class applied on engageAndClose before DOM removal. */
+#hc-nudge-host .hc-nudge-backdrop.hc-fade-out {
   opacity: 0;
-  transition: opacity 280ms ease;
+  transition: opacity 300ms ease;
 }
 
-#hc-nudge-overlay.hc-show .hc-nudge-overlay-blur-bg {
-  opacity: 1;
-}
-
-.hc-nudge-overlay-card {
-  background: var(--hc-paper);
-  border: 1px solid var(--hc-line);
-  border-radius: 16px;
-  padding: 28px 32px 24px;
-  max-width: 480px;
-  width: calc(100% - 48px);
-  box-shadow: 0 30px 80px rgba(58, 46, 77, 0.30);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  opacity: 0;
-  transform: scale(0.96);
-  transition:
-    opacity 320ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-#hc-nudge-overlay.hc-show .hc-nudge-overlay-card {
-  opacity: 1;
-  transform: scale(1);
-}
-
-.hc-nudge-overlay-video {
+/* ============================================================
+   Nudge card
+   ============================================================ */
+#hc-nudge-host .nudge {
   width: 100%;
-  max-width: 320px;
-  border-radius: 12px;
-  background: #0F0F0F;
-  display: block;
+  max-width: 520px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 28px 32px 24px;
+  position: relative;
+  box-shadow: 0 24px 60px rgba(58, 46, 77, 0.16);
+  animation: pop-in 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 300ms ease, transform 300ms ease;
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.hc-nudge-overlay-fallback {
-  font-size: 64px;
-  line-height: 1;
-  display: block;
-  margin: 8px 0;
-  user-select: none;
-}
-
-.hc-nudge-overlay-message {
-  font-size: 16px;
-  font-weight: 500;
-  color: var(--hc-ink);
-  line-height: 1.45;
-  margin: 0;
-  max-width: 36ch;
-  text-align: center;
-  text-wrap: pretty;
-}
-
-.hc-nudge-overlay-action-row {
+/* Brand header */
+#hc-nudge-host .brand {
   display: flex;
-  flex-direction: row;
   align-items: center;
-  gap: 16px;
-  margin-top: 4px;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+#hc-nudge-host .brand-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+#hc-nudge-host .wordmark {
+  font-family: 'DM Serif Display', serif;
+  font-size: 19px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  line-height: 1;
+  color: var(--ink);
+}
+#hc-nudge-host .dismiss {
+  width: 30px; height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--soft);
+  border-radius: 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 140ms ease, color 140ms ease;
+  font-family: inherit;
+}
+#hc-nudge-host .dismiss:hover { background: var(--cream-soft); color: var(--ink); }
+
+/* AI personalized message */
+#hc-nudge-host .ai-message {
+  font-family: 'DM Serif Display', serif;
+  font-style: italic;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--ink);
+  margin: 0 0 24px;
+  text-wrap: pretty;
+  min-height: 56px;
+  transition: opacity 200ms ease;
+}
+#hc-nudge-host .ai-message .typing-cursor {
+  display: inline-block;
+  width: 8px;
+  height: 16px;
+  background: var(--tabby);
+  margin-left: 2px;
+  vertical-align: -3px;
+  animation: blink-cursor 0.9s steps(2) infinite;
+}
+@keyframes blink-cursor {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
 }
 
-.hc-nudge-overlay-countdown {
-  /* Mono stack mirrors the JetBrains Mono bundled font usage on other
-   * surfaces; falls back gracefully when the system has no mono face. */
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo,
-    Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  font-size: 28px;
-  font-weight: 500;
-  color: var(--hc-mute);
-  min-width: 1.5ch;
+/* ============================================================
+   Countdown — big number + animated cat
+   ============================================================ */
+#hc-nudge-host .countdown {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 20px;
+  padding: 16px 18px;
+  background: var(--cream-soft);
+  border-radius: 14px;
+}
+#hc-nudge-host .count-num {
+  font-family: 'DM Serif Display', serif;
+  font-size: 88px;
+  font-weight: 400;
+  line-height: 1;
+  color: var(--ink);
+  letter-spacing: -0.04em;
   text-align: center;
   font-variant-numeric: tabular-nums;
+  position: relative;
+}
+#hc-nudge-host .count-num .swap {
+  display: inline-block;
+  animation: count-swap 1s ease-out;
+}
+@keyframes count-swap {
+  0%   { opacity: 0; transform: scale(0.6) translateY(8px); color: var(--tabby); }
+  40%  { opacity: 1; transform: scale(1.05) translateY(0); }
+  100% { opacity: 1; transform: scale(1) translateY(0); color: var(--ink); }
+}
+#hc-nudge-host .count-num.zero .swap { color: var(--tabby-deep); }
+
+#hc-nudge-host .cat-frame {
+  height: 110px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+#hc-nudge-host .cat-stage {
+  position: relative;
+  width: 220px;
+  height: 110px;
+}
+#hc-nudge-host .cat-stage svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  opacity: 1;
+  animation: cat-swap 1s ease-out;
+}
+#hc-nudge-host .cat-stage svg.active {
+  opacity: 1;
+  animation: cat-swap 1s ease-out;
+}
+@keyframes cat-swap {
+  0%   { opacity: 0; transform: translateY(8px) scale(0.92); }
+  50%  { opacity: 1; transform: translateY(0) scale(1.02); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.hc-nudge-overlay-intervene {
-  background: var(--hc-accent);
-  color: var(--hc-text-on-accent);
-  padding: 10px 20px;
+/* Sub-element animations on cats */
+#hc-nudge-host .tail-wag { transform-origin: 60px 60px; animation: tail-wag 0.5s ease-in-out infinite alternate; }
+@keyframes tail-wag { from { transform: rotate(-14deg); } to { transform: rotate(18deg); } }
+
+#hc-nudge-host .tail-calm { transform-origin: 60px 60px; animation: tail-calm 2s ease-in-out infinite alternate; }
+@keyframes tail-calm { from { transform: rotate(-4deg); } to { transform: rotate(6deg); } }
+
+#hc-nudge-host .pounce { animation: pounce 0.5s ease-in-out infinite alternate; transform-origin: center bottom; }
+@keyframes pounce { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+
+#hc-nudge-host .yarn-spin { transform-origin: center; animation: yarn-spin 1.6s linear infinite; }
+@keyframes yarn-spin { to { transform: rotate(360deg); } }
+
+#hc-nudge-host .blink { transform-origin: center; animation: blink 4s ease-in-out infinite; }
+@keyframes blink {
+  0%, 92%, 100% { transform: scaleY(1); }
+  95% { transform: scaleY(0.1); }
+}
+
+#hc-nudge-host .breathe { animation: breathe 2.4s ease-in-out infinite alternate; transform-origin: center; }
+@keyframes breathe { from { transform: scale(1); } to { transform: scale(1.015); } }
+
+#hc-nudge-host .text-line { transform-origin: 0 50%; animation: text-line 2.4s ease-in-out infinite; }
+@keyframes text-line {
+  0%, 100% { transform: scaleX(0.85); }
+  50% { transform: scaleX(1); }
+}
+
+/* Progress hairline below countdown */
+#hc-nudge-host .progress {
+  margin: 0 4px 22px;
+  height: 4px;
+  background: var(--cream-soft);
   border-radius: 999px;
-  font-family: inherit;
-  font-size: 14px;
+  overflow: hidden;
+  position: relative;
+}
+#hc-nudge-host .progress > span {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, var(--tabby) 0%, var(--sky-deep) 100%);
+  border-radius: 999px;
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 980ms linear;
+}
+
+/* ============================================================
+   Action buttons
+   ============================================================ */
+#hc-nudge-host .actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+#hc-nudge-host .btn {
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
   font-weight: 600;
-  border: none;
   cursor: pointer;
-  transition: background-color 160ms ease, box-shadow 160ms ease,
-    transform 100ms ease;
-  /* Reset host-page button styles that could bleed through. */
-  margin: 0;
-  line-height: 1.2;
-  letter-spacing: 0;
-  text-transform: none;
-  box-shadow: none;
-  outline: none;
+  border: 1px solid transparent;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  letter-spacing: -0.005em;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, transform 80ms ease;
+}
+#hc-nudge-host .btn:active { transform: scale(0.985); }
+#hc-nudge-host .btn-quiet {
+  background: var(--cream-soft);
+  color: var(--mute);
+  border-color: transparent;
+}
+#hc-nudge-host .btn-quiet:hover { background: var(--cream); color: var(--ink); }
+
+/* WCAG AA fix: the design's .btn-primary used `color: #FFFFFF` on a
+ * mauve-rose background (~2.7:1, fails AA). Ink-on-mauve-rose is
+ * ~4.6:1 (passes AA). Single deliberate deviation from the design. */
+#hc-nudge-host .btn-primary {
+  background: var(--tabby);
+  color: var(--ink);
+}
+#hc-nudge-host .btn-primary:hover { background: var(--tabby-deep); }
+#hc-nudge-host .btn-primary .paw { flex: none; }
+
+#hc-nudge-host .footnote {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--soft);
+  font-family: 'JetBrains Mono', monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-.hc-nudge-overlay-intervene:hover,
-.hc-nudge-overlay-intervene:focus-visible {
-  background: var(--hc-accent-deep);
-  box-shadow: 0 4px 12px rgba(216, 143, 176, 0.35);
+/* Replay button (shown after countdown completes) */
+#hc-nudge-host .replay {
+  position: absolute;
+  top: 28px;
+  right: 64px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--mute);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
 }
+#hc-nudge-host .replay:hover { background: var(--cream-soft); color: var(--ink); border-color: var(--hint); }
+#hc-nudge-host .nudge.finished .replay { display: inline-flex; }
 
-.hc-nudge-overlay-intervene:focus-visible {
-  outline: 2px solid var(--hc-accent-deep);
-  outline-offset: 2px;
+/* Final state — when reaches 0 */
+#hc-nudge-host .nudge.finished .countdown { background: var(--tabby-tint); }
+#hc-nudge-host .nudge.finished .ai-message { opacity: 0.7; }
+
+/* "Added" toast feedback */
+#hc-nudge-host .toast {
+  position: fixed;
+  bottom: 32px;
+  left: 50%;
+  transform: translateX(-50%) translateY(8px);
+  background: var(--ink);
+  color: var(--cream-soft);
+  padding: 12px 18px;
+  border-radius: 10px;
+  font-size: 13px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 200ms ease;
+  box-shadow: 0 12px 32px rgba(58, 46, 77, 0.25);
 }
-
-.hc-nudge-overlay-intervene:active {
-  transform: translateY(1px);
-}
-
-/* Reduced motion: keep the fade but drop the scale so the overlay
- * doesn't pulse for vestibular-sensitive users. */
-@media (prefers-reduced-motion: reduce) {
-  .hc-nudge-overlay-card {
-    transition: opacity 200ms ease;
-    transform: none;
-  }
-  #hc-nudge-overlay.hc-show .hc-nudge-overlay-card {
-    transform: none;
-  }
-  .hc-nudge-overlay-blur-bg {
-    transition: opacity 200ms ease;
-  }
-}
-
-/* Mobile / narrow viewports — keep the card readable. */
-@media (max-width: 480px) {
-  .hc-nudge-overlay-card {
-    padding: 20px 20px 18px;
-    gap: 12px;
-  }
-  .hc-nudge-overlay-message {
-    font-size: 15px;
-  }
-  .hc-nudge-overlay-countdown {
-    font-size: 24px;
-  }
+#hc-nudge-host .toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
 }

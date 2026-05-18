@@ -688,12 +688,16 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
           });
         return true; // keep the message channel open for async sendResponse
       }
-      if (msg.type === "nudge_overlay_intervene") {
-        // User clicked "Stay on this page" inside the blur-overlay
-        // nudge. Set the strict-mode cooldown key for the domain so
-        // subsequent nudges in the next 5 min enter the cooldown
-        // branch instead of re-firing the overlay. Same key + same
-        // expiry the strict-mode redirect "Back to page" button uses.
+      if (msg.type === "nudge_overlay_action" || msg.type === "nudge_overlay_intervene") {
+        // Overlay v2 sends `nudge_overlay_action` with an `action`
+        // discriminator. The legacy `nudge_overlay_intervene` message
+        // type (PR #109's v1 overlay) is treated as `dismiss` for
+        // backward compatibility — an unreloaded demo Chrome still
+        // running the v1 content script will set the cooldown correctly.
+        const action =
+          msg.type === "nudge_overlay_intervene"
+            ? "dismiss"
+            : (msg.action && String(msg.action)) || "dismiss";
         const domain =
           (msg.domain && String(msg.domain)) ||
           (() => {
@@ -703,12 +707,36 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
               return "";
             }
           })();
-        recordOverlayCooldown(new Storage(), domain)
-          .then((ok) => sendResponse({ ok }))
-          .catch((err) => {
-            console.warn("[herding-cats] overlay intervene cooldown failed", err);
+
+        (async () => {
+          try {
+            // All active engagements share the same 5-min strict-mode
+            // cooldown. Passive timeout (countdown reaches 0 without a
+            // click) sends no message, so this handler isn't reached
+            // and no cooldown is set — which is the intended distinction.
+            const cooldownOk = await recordOverlayCooldown(new Storage(), domain);
+
+            if (action === "add_to_goals") {
+              // Same downstream path the OS-notification "Add to goals"
+              // button uses (write goal_prefill, open options page).
+              // The injected overlay's `sender.tab` is the host tab,
+              // so handleBannerAction can look up the pending nudge
+              // context that was written by fireNudge.
+              const result = await handleBannerAction(
+                new Storage(),
+                { type: "nudge_banner_action", action: "add_to_goals", title: msg.title },
+                sender,
+              );
+              sendResponse({ ok: cooldownOk, action, ...result });
+              return;
+            }
+
+            sendResponse({ ok: cooldownOk, action });
+          } catch (err) {
+            console.warn("[herding-cats] overlay action failed", err);
             sendResponse({ ok: false, error: String(err) });
-          });
+          }
+        })();
         return true;
       }
       if (msg.type === "GET_OPEN_TABS_CLASSIFIED") {
