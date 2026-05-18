@@ -35,8 +35,14 @@ GEMINI_MODEL: gemini-2.5-flash
 # v4_with_nudge × Flash-Lite (Run D) beats v3 × Flash by +0.8 pp on
 # overall accuracy AND ships at −56% per-call cost. /summary and
 # /extract-goals stay on GEMINI_MODEL (Flash) — the override is
-# /predict-only by design. Rollback: set this to "" (empty string).
-GEMINI_MODEL_PREDICT: gemini-2.5-flash-lite
+# /predict-only by design.
+# DEMO-WEEK (May 18): override flipped from "gemini-2.5-flash-lite" to
+# "" so /predict falls back to GEMINI_MODEL above (Flash). Higher
+# accuracy at ~2x per-call cost. CALENDAR REMINDER MAY 19: restore
+# "gemini-2.5-flash-lite" here to drop /predict back onto the cheaper
+# tier — otherwise prod spend roughly doubles on the highest-volume
+# endpoint.
+GEMINI_MODEL_PREDICT: ""
 # Context caching kill switch. ON in production: the v4 prompt's
 # static prefix (~3,100 tokens) uploads once and replays for every
 # subsequent /predict call. Flip to "false" if Gemini's caches API
