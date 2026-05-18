@@ -6,10 +6,9 @@
 
 body {
   margin: 0;
-  background: var(--brand-bg);
-  color: var(--brand-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui,
-    sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
   font-size: 14px;
   min-height: 100vh;
 }
@@ -31,11 +30,15 @@ body {
   border-radius: 6px;
 }
 .dashboard-header h1 {
+  font-family: var(--font-display);
   font-size: 22px;
   margin: 0;
-  color: var(--brand-accent-strong);
+  color: var(--accent-deep);
 }
-.version { font-size: 12px; }
+.version {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
 
 /* ---------------------------------------------------------------- */
 /* 3-column dashboard grid. Sidebars are subtly tinted vs main so   */
@@ -55,8 +58,8 @@ body {
 .sidebar-left,
 .sidebar-right,
 .main-content {
-  background: var(--brand-surface);
-  border: 1px solid var(--brand-border);
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 8px;
   padding: 20px;
   /* Each column is its own scroll context if its content overflows
@@ -90,7 +93,7 @@ body {
   font-size: 13px;
   text-transform: uppercase;
   letter-spacing: 0.6px;
-  color: var(--brand-text-muted);
+  color: var(--text-mute);
   margin: 0 0 12px;
   font-weight: 600;
 }
@@ -98,7 +101,7 @@ body {
 .summary-subhead {
   font-size: 13px;
   margin: 12px 0 6px;
-  color: var(--brand-text);
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -125,7 +128,7 @@ label {
   font-size: 12px;
   font-weight: 500;
   margin: 12px 0 6px;
-  color: var(--brand-text);
+  color: var(--text);
 }
 
 input[type="url"],
@@ -135,46 +138,49 @@ input[type="time"],
 textarea {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--brand-border);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--brand-bg);
-  font-family: inherit;
+  background: var(--bg);
+  font-family: var(--font-mono);
   font-size: 13px;
-  color: var(--brand-text);
+  color: var(--text);
+}
+textarea {
+  font-family: var(--font-sans);
 }
 
 textarea { resize: vertical; min-height: 120px; }
 
 button {
-  background: var(--brand-bg);
-  color: var(--brand-text);
-  border: 1px solid var(--brand-border);
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 8px 14px;
   font-size: 13px;
   cursor: pointer;
 }
-button:hover { background: var(--brand-border); }
+button:hover { background: var(--line); }
 button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
-button:disabled:hover { background: var(--brand-bg); }
+button:disabled:hover { background: var(--bg); }
 
 button.primary {
-  background: var(--brand-accent);
+  background: var(--accent);
   /* Dark text on amber — white-on-amber fails AA contrast. */
-  color: var(--brand-text-on-accent);
-  border-color: var(--brand-accent);
+  color: var(--text-on-accent);
+  border-color: var(--accent);
   font-weight: 600;
 }
 button.primary:hover {
-  background: var(--brand-accent-strong);
-  border-color: var(--brand-accent-strong);
+  background: var(--accent-deep);
+  border-color: var(--accent-deep);
 }
 button.primary:disabled {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .row {
@@ -191,7 +197,7 @@ button.primary:disabled {
 
 .autosave-status {
   font-size: 0.75rem;
-  color: var(--brand-text-muted);
+  color: var(--text-mute);
   padding: 8px 12px;
   margin: 0 -8px 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -206,27 +212,27 @@ button.primary:disabled {
   opacity: 0.55;
 }
 .autosave-status.saving {
-  color: var(--brand-text-muted);
+  color: var(--text-mute);
   opacity: 0.85;
 }
 .autosave-status.saved {
-  color: var(--brand-accent);
+  color: var(--accent);
 }
 .autosave-status.error {
-  color: var(--brand-warn);
+  color: var(--danger);
 }
 
 /* Inline field validation error. Slots in directly under the input
  * it relates to; small and red so the user notices without it
  * shouting at them. */
 .field-error {
-  color: var(--brand-warn);
+  color: var(--danger);
   font-size: 0.75rem;
   margin: 4px 0 8px;
 }
 
 .tone-group {
-  border: 1px solid var(--brand-border);
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 8px 12px;
   margin: 0 0 12px;
@@ -250,11 +256,11 @@ button.primary:disabled {
   margin: 0;
 }
 
-.status { font-size: 12px; color: var(--brand-text-muted); }
-.status.good { color: var(--brand-accent-strong); }
-.status.bad { color: var(--brand-warn); }
+.status { font-size: 12px; color: var(--text-mute); }
+.status.good { color: var(--accent-deep); }
+.status.bad { color: var(--danger); }
 
-.muted { color: var(--brand-text-muted); }
+.muted { color: var(--text-mute); }
 .small { font-size: 12px; }
 
 /* "Developer settings" disclosure at the bottom of the Settings
@@ -263,7 +269,7 @@ button.primary:disabled {
  * collapsed state; just a quiet summary that opens to plain content. */
 .dev-settings {
   margin-top: 16px;
-  border-top: 1px dashed var(--brand-border);
+  border-top: 1px dashed var(--line);
   padding-top: 12px;
 }
 .dev-settings > summary {
@@ -280,10 +286,10 @@ button.primary:disabled {
 
 .suggestions {
   margin-top: 16px;
-  border: 1px solid var(--brand-border);
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 12px;
-  background: var(--brand-bg);
+  background: var(--bg);
 }
 .suggestions ul {
   list-style: none;
@@ -301,11 +307,11 @@ button.primary:disabled {
 }
 
 .goal-add {
-  border: 1px solid var(--brand-border);
+  border: 1px solid var(--line);
   border-radius: 6px;
   padding: 12px;
   margin: 8px 0 16px;
-  background: var(--brand-bg);
+  background: var(--bg);
 }
 .goal-add input[type="text"] {
   width: 100%;
@@ -320,9 +326,9 @@ button.primary:disabled {
 .goal-add-row input[type="date"] {
   width: auto;
   min-width: 130px;
-  background: var(--brand-bg);
-  border: 1px solid var(--brand-border);
-  color: var(--brand-text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
   padding: 6px 8px;
   border-radius: 4px;
 }
@@ -345,9 +351,9 @@ button.primary:disabled {
   list-style: none;
   padding: 0;
   margin: 0 0 16px;
-  border: 1px solid var(--brand-border);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--brand-bg);
+  background: var(--bg);
 }
 .goal-item {
   display: grid;
@@ -355,7 +361,7 @@ button.primary:disabled {
   gap: 10px;
   align-items: center;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--brand-border);
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
 }
 .goal-item:last-child { border-bottom: 0; }
@@ -372,28 +378,28 @@ button.primary:disabled {
   width: 130px;
   font-size: 12px;
   padding: 4px 6px;
-  background: var(--brand-bg);
-  border: 1px solid var(--brand-border);
-  color: var(--brand-text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--text);
   border-radius: 4px;
 }
 
 .goal-delete {
   background: transparent;
   border: 0;
-  color: var(--brand-text-muted);
+  color: var(--text-mute);
   font-size: 18px;
   line-height: 1;
   padding: 0 6px;
   cursor: pointer;
 }
-.goal-delete:hover { color: var(--brand-warn); background: transparent; }
+.goal-delete:hover { color: var(--danger); background: transparent; }
 
 .goal-completed {
   opacity: 0.55;
 }
 .goal-completed .goal-text {
-  color: var(--brand-text-muted);
+  color: var(--text-mute);
   text-decoration: line-through;
   text-decoration-color: rgba(255, 255, 255, 0.3);
 }
@@ -406,11 +412,11 @@ button.primary:disabled {
   font-size: 0.7rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--brand-text-muted);
+  color: var(--text-mute);
   margin-left: 8px;
   padding: 2px 6px;
   border-radius: 4px;
-  border: 1px solid var(--brand-text-muted);
+  border: 1px solid var(--text-mute);
   vertical-align: middle;
   text-decoration: none;
 }
@@ -424,12 +430,12 @@ button.primary:disabled {
   gap: 8px;
   padding: 10px 12px;
   margin-bottom: 12px;
-  background: var(--brand-surface);
-  border: 1px solid var(--brand-border);
-  border-left: 3px solid var(--brand-accent);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
   border-radius: 6px;
   font-size: 13px;
-  color: var(--brand-text);
+  color: var(--text);
 }
 .goal-cap-warning[hidden] { display: none; }
 .goal-cap-warning-icon { font-size: 16px; line-height: 1; }
@@ -437,7 +443,7 @@ button.primary:disabled {
 #goalCapAddAnyway {
   background: transparent;
   border: 0;
-  color: var(--brand-accent);
+  color: var(--accent);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -447,14 +453,14 @@ button.primary:disabled {
 
 .goal-row-error {
   grid-column: 1 / -1;
-  color: var(--brand-warn);
+  color: var(--danger);
   margin-top: 4px;
 }
 
 
 .strict-warning {
-  background: var(--brand-accent-soft);
-  border-left: 3px solid var(--brand-warn);
+  background: var(--accent-soft);
+  border-left: 3px solid var(--danger);
   padding: 8px 12px;
   border-radius: 4px;
   margin: 4px 0 12px;
@@ -462,9 +468,9 @@ button.primary:disabled {
 
 .extract-group {
   margin: 8px 0;
-  border: 1px solid var(--brand-border);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--brand-bg);
+  background: var(--bg);
 }
 .extract-group > summary {
   cursor: pointer;
@@ -527,8 +533,8 @@ button.primary:disabled {
   display: flex;
   gap: 4px;
   margin: 0 0 10px;
-  background: var(--brand-bg);
-  border: 1px solid var(--brand-border);
+  background: var(--bg);
+  border: 1px solid var(--line);
   border-radius: 6px;
   padding: 3px;
 }
@@ -536,22 +542,23 @@ button.primary:disabled {
   flex: 1 1 auto;
   background: transparent;
   border: 0;
-  color: var(--brand-text-muted);
+  color: var(--text-mute);
   font-size: 12px;
   padding: 6px 8px;
   border-radius: 4px;
   cursor: pointer;
 }
 .period-btn[aria-selected="true"] {
-  background: var(--brand-accent);
-  color: var(--brand-text-on-accent);
+  background: var(--accent);
+  color: var(--text-on-accent);
   font-weight: 600;
 }
 .period-btn:hover:not([aria-selected="true"]) {
-  color: var(--brand-text);
+  color: var(--text);
 }
 
 .summary-text {
+  font-family: var(--font-display);
   white-space: pre-wrap;
   line-height: 1.5;
   font-size: 13px;
@@ -567,8 +574,8 @@ button.primary:disabled {
   padding: 2px 0;
 }
 .summary-tomorrow {
-  background: var(--brand-accent-soft);
-  border-left: 3px solid var(--brand-accent);
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent);
   padding: 8px 10px;
   border-radius: 4px;
   font-size: 12px;
@@ -576,7 +583,7 @@ button.primary:disabled {
 }
 .summary-tomorrow::before {
   content: "Tomorrow: ";
-  color: var(--brand-accent-strong);
+  color: var(--accent-deep);
   font-weight: 600;
 }
 
@@ -595,7 +602,7 @@ button.primary:disabled {
 .summary-schedule label {
   display: block;
   margin: 0 0 4px;
-  color: var(--brand-text);
+  color: var(--text);
   font-weight: 600;
   font-size: 12px;
 }
@@ -613,15 +620,15 @@ button.primary:disabled {
   list-style: none;
   padding: 0;
   margin: 8px 0 12px;
-  border: 1px solid var(--brand-border);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--brand-bg);
+  background: var(--bg);
   max-height: 280px;
   overflow-y: auto;
 }
 .events li {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--brand-border);
+  border-bottom: 1px solid var(--line);
   font-size: 12px;
 }
 .events li:last-child { border-bottom: 0; }
@@ -631,11 +638,11 @@ button.primary:disabled {
   letter-spacing: 0.04em;
   margin-right: 6px;
 }
-.events .cls[data-cls="PRODUCTIVE"] { color: var(--brand-accent-strong); }
-.events .cls[data-cls="NEUTRAL"] { color: var(--brand-text-muted); }
+.events .cls[data-cls="PRODUCTIVE"] { color: var(--accent-deep); }
+.events .cls[data-cls="NEUTRAL"] { color: var(--text-mute); }
 .events .cls[data-cls="OFF-TRACK"],
-.events .cls[data-cls="UNPRODUCTIVE"] { color: var(--brand-warn); }
-.events .url { color: var(--brand-text-muted); word-break: break-all; }
+.events .cls[data-cls="UNPRODUCTIVE"] { color: var(--danger); }
+.events .url { color: var(--text-mute); word-break: break-all; font-family: var(--font-mono); }
 
 
 /* ---------------------------------------------------------------------------
@@ -659,7 +666,7 @@ button.primary:disabled {
   margin: 0 0 4px 0;
   font-size: 13px;
   font-weight: 600;
-  color: var(--brand-text);
+  color: var(--text);
 }
 .schedules-section-desc {
   margin: 0 0 10px 0;
@@ -674,13 +681,13 @@ button.primary:disabled {
      the cream-peach schedule rows below. */
   font-weight: 700;
   color: #1F1F35;
-  background: var(--brand-accent);
+  background: var(--accent);
   border: 0;
   border-radius: 999px;
   cursor: pointer;
 }
 .add-schedule-btn:hover {
-  background: var(--brand-accent-strong);
+  background: var(--accent-deep);
 }
 
 .schedule-list {
@@ -727,7 +734,7 @@ button.primary:disabled {
      rows read as first-class entities on the page rather than
      after-the-fact list items. */
   font-weight: 700;
-  /* Explicit dark fill instead of `var(--brand-text)`: the variable
+  /* Explicit dark fill instead of `var(--text)`: the variable
      resolves to the sidebar's text color (white) at this DOM depth,
      not the body's. */
   color: #1F1F35;
@@ -770,7 +777,7 @@ button.primary:disabled {
 .schedule-toggle-slider {
   position: absolute;
   inset: 0;
-  background: var(--brand-border);
+  background: var(--line);
   border-radius: 999px;
   transition: background 120ms;
 }
@@ -786,7 +793,7 @@ button.primary:disabled {
   transition: transform 120ms;
 }
 .schedule-toggle input:checked + .schedule-toggle-slider {
-  background: var(--brand-accent);
+  background: var(--accent);
 }
 .schedule-toggle input:checked + .schedule-toggle-slider::before {
   transform: translateX(14px);
@@ -797,13 +804,13 @@ button.primary:disabled {
   background: transparent;
   font-size: 18px;
   line-height: 1;
-  color: var(--brand-text-muted);
+  color: var(--text-mute);
   cursor: pointer;
   padding: 2px 6px;
   border-radius: 3px;
 }
 .schedule-row-delete:hover {
-  color: var(--brand-warn);
+  color: var(--danger);
   background: rgba(220, 80, 60, 0.08);
 }
 
@@ -859,6 +866,7 @@ button.primary:disabled {
 }
 .schedule-modal-header h2 {
   margin: 0;
+  font-family: var(--font-display);
   font-size: 18px;
   font-weight: 600;
   color: #1F1F35;
@@ -939,7 +947,7 @@ button.primary:disabled {
   max-width: 100%;
   padding: 8px 12px;
   font-size: 14px;
-  font-family: inherit;
+  font-family: var(--font-mono);
   /* Explicit foreground + background — the inputs USED to inherit the
      dark sidebar color and the user couldn't see what they typed.
      Hard-pin these to be sure the contrast holds in every host
