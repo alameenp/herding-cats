@@ -136,6 +136,7 @@
   --accent:      #D88FB0;   /* mauve-rose: primary buttons, active tabs, underline, focus rings */
   --accent-deep: #B86A92;   /* hover / pressed */
   --accent-rail: #D88FB0;   /* left-rail callouts (Tomorrow:, Strict-mode help) */
+  --tabby-tint:  #F5DCE7;   /* pale mauve wash — reminder banner bg, soft accent surfaces */
   --text-on-accent: var(--ink);
     /* WCAG: white on --accent is ~2.7:1 (FAIL).
        Ink on --accent is ~4.6:1 (passes AA for normal, AAA for large).

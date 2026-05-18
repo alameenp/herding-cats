@@ -39,14 +39,16 @@ const charts = { today: null, period: null };
 // view even if they last picked "today" weeks ago.
 const ui = { showCompleted: false, periodDays: 5 };
 
-// Brand-aligned palette for the four categories. Kept in this file
-// rather than brand.css because Chart.js needs JS strings, not CSS
-// variables. If the brand palette changes, update both.
+// Brand-aligned palette for the four categories. Source of truth lives
+// in extension/styles/brand.css — these hexes mirror --sage / --mist /
+// --clay / --azure as a Node-test fallback when getComputedStyle is
+// unavailable. The runtime reads from CSS via chartPalette() below so
+// changing brand.css updates the charts without touching this file.
 const CATEGORY_COLORS = {
-  productive: "#7A9B7A",   // sage — "good"
-  neutral: "#A8B5D1",      // brand-text-muted — neutral grey-blue
-  unproductive: "#C68B4F", // clay — warm warning, not red
-  essential: "#5B7FB8",    // muted blue — "necessary"
+  productive: "#93B5A8",   // --sage
+  neutral: "#B5A8B8",      // --mist
+  unproductive: "#C5708B", // --clay (replaces orange-drift #C68B4F)
+  essential: "#8FA5C8",    // --azure
 };
 const CATEGORY_LABELS = {
   productive: "Productive",
@@ -55,6 +57,45 @@ const CATEGORY_LABELS = {
   essential: "Essential",
 };
 const CATEGORIES = ["productive", "neutral", "unproductive", "essential"];
+
+// Resolve the four chart colors from brand.css custom properties at
+// runtime. Source of truth: --sage / --mist / --clay / --azure. Falls
+// back to CATEGORY_COLORS literals when getComputedStyle is unavailable
+// or returns empty strings (Node tests, very early page lifecycle).
+export function chartPalette() {
+  let cs = null;
+  try {
+    if (typeof document !== "undefined" && document.documentElement) {
+      cs = getComputedStyle(document.documentElement);
+    }
+  } catch {
+    cs = null;
+  }
+  const read = (token, fallback) => {
+    if (!cs) return fallback;
+    const v = (cs.getPropertyValue(token) || "").trim();
+    return v || fallback;
+  };
+  return {
+    sage: read("--sage", CATEGORY_COLORS.productive),
+    mist: read("--mist", CATEGORY_COLORS.neutral),
+    clay: read("--clay", CATEGORY_COLORS.unproductive),
+    azure: read("--azure", CATEGORY_COLORS.essential),
+  };
+}
+
+// Map category key → chart color via chartPalette() so updates to
+// brand.css propagate to the donut and bar charts without a code edit.
+function _categoryChartColor(c) {
+  const p = chartPalette();
+  switch (c) {
+    case "productive": return p.sage;
+    case "neutral": return p.mist;
+    case "unproductive": return p.clay;
+    case "essential": return p.azure;
+    default: return CATEGORY_COLORS[c];
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Goals (main column)
@@ -84,7 +125,17 @@ async function renderGoals(storage) {
     list.appendChild(_renderGoalRow(storage, g));
   }
 
+  refreshGoalCapReminder(goals);
+
   await consumeGoalPrefill(storage);
+}
+
+// Toggle the ≥5-active-goal banner. Pure DOM helper — exported for
+// tests so we can drive it with synthetic goal arrays + a stub element.
+export function refreshGoalCapReminder(goals) {
+  const activeCount = goals.filter((g) => !g.completedAt).length;
+  const banner = document.getElementById("goalCapReminder");
+  if (banner) banner.hidden = activeCount < 5;
 }
 
 function _renderGoalRow(storage, goal) {
@@ -92,6 +143,10 @@ function _renderGoalRow(storage, goal) {
   li.className = "goal-item" + (goal.completedAt ? " goal-completed" : "");
   li.dataset.goalId = goal.id;
 
+  // Round mauve-rose checkbox: spec lifts .goal-toggle styling from
+  // Pastel v7. The <label> wrapper is required for the rules to apply.
+  const cbLabel = document.createElement("label");
+  cbLabel.className = "goal-toggle";
   const cb = document.createElement("input");
   cb.type = "checkbox";
   cb.className = "goal-cb";
@@ -102,6 +157,7 @@ function _renderGoalRow(storage, goal) {
     else await storage.markGoalActive(goal.id);
     await renderGoals(storage);
   });
+  cbLabel.appendChild(cb);
 
   const text = document.createElement("span");
   text.className = "goal-text";
@@ -185,7 +241,7 @@ function _renderGoalRow(storage, goal) {
   // alongside the Strict-Mode redesign that shows the user's open
   // productive tabs instead — the field stays in storage as a
   // tombstone (see lib/storage.js) but no UI reads or writes it.
-  li.append(cb, text, chevron, details);
+  li.append(cbLabel, text, chevron, details);
   return li;
 }
 
@@ -806,7 +862,7 @@ async function renderTodayPie(storage) {
     datasets: [
       {
         data: CATEGORIES.map((c) => Number(bucket[c] || 0)),
-        backgroundColor: CATEGORIES.map((c) => CATEGORY_COLORS[c]),
+        backgroundColor: CATEGORIES.map((c) => _categoryChartColor(c)),
         borderColor: "#0A1F44",
         borderWidth: 1,
       },
@@ -859,7 +915,7 @@ async function renderPeriodBar(storage) {
   const datasets = CATEGORIES.map((c) => ({
     label: CATEGORY_LABELS[c],
     data: buckets.map((b) => Number(b[c] || 0)),
-    backgroundColor: CATEGORY_COLORS[c],
+    backgroundColor: _categoryChartColor(c),
     borderWidth: 0,
   }));
 

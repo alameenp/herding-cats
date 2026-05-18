@@ -210,6 +210,33 @@ body {
   padding: 24px;
 }
 
+/* Card head + title + sub — lifted verbatim from Pastel v7 spec lines
+ * 1209-1213 / 1247-1249. The cards retain their own `padding: 24px`
+ * (not 0 + 22px head padding) so we set head/body inner margins instead
+ * of head-only padding to match the spec's visual rhythm without
+ * tearing up the existing card surface rules. */
+.card-head {
+  margin: 0 0 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.card-head .card-title {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 400;
+  margin: 0;
+  color: var(--ink);
+}
+.card-head .card-sub {
+  font-size: 13px;
+  color: var(--mute);
+  margin: 6px 0 0;
+  line-height: 1.4;
+}
+
+/* Legacy eyebrow + subtitle still used by the today/at-a-glance card and
+ * a few other spots — kept so PR 22's scope stays bounded to the two
+ * cards that were specified. */
 .card-eyebrow {
   font-family: var(--font-sans);
   font-size: 11px;
@@ -219,17 +246,58 @@ body {
   letter-spacing: 0.1em;
   margin: 0 0 16px;
 }
-
-/* Card subtitle — sits directly under .card-eyebrow as a one-line hint.
- * Used in 3 places: goals card ("Tap any row to see dates & details"),
- * new-goal card (notes-col, "Add a goal directly, or paste notes…"),
- * and today card ("X minutes tracked today"). */
 .card-subtitle {
   font-family: var(--font-sans);
   font-size: 13px;
   color: var(--mute);
   margin: 0 0 16px;
   line-height: 1.4;
+}
+
+/* 5-goal rationale — cream-soft pill above the show-completed checkbox.
+ * Anti-jargon copy lives in options.html. */
+.goal-rationale {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--mute);
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  background: var(--cream-soft);
+  border-radius: 8px;
+}
+
+/* ≥5-active-goal reminder banner. Shows / hides via the `hidden`
+ * attribute toggled by refreshGoalCapReminder() in options.js. The
+ * dot uses --accent (no --tabby token exists in brand.css; --accent is
+ * the mauve-rose synonym). */
+.goal-cap-reminder {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  background: var(--tabby-tint);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.reminder-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  margin-top: 6px;
+}
+
+/* Paste-notes help line under "Or paste meeting notes & briefs". */
+.notes-col .help {
+  font-size: 13px;
+  color: var(--mute);
+  margin: 0 0 12px;
+  line-height: 1.45;
 }
 
 /* Horizontal divider between new-goal form and paste-notes sub-section
@@ -544,6 +612,48 @@ button.primary:disabled {
 }
 .goal-item:last-child { border-bottom: 0; }
 
+/* Round goal-completion checkbox — lifted verbatim from Pastel v7 spec
+ * lines 607-647. `--tabby` in the spec maps to `--accent` here (no
+ * `--tabby` token exists in brand.css; the synonym is documented in
+ * the PR body). The white tick on the `:checked::after` stays literal:
+ * it's the contrast tick on the mauve-rose fill. */
+.goal-toggle {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  flex: none;
+}
+.goal-toggle input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 20px; height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid var(--hint);
+  background: var(--cream-soft);
+  margin: 0;
+  cursor: pointer;
+  position: relative;
+  flex: none;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+.goal-toggle input[type="checkbox"]:hover {
+  border-color: var(--accent);
+  transform: scale(1.05);
+}
+.goal-toggle input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.goal-toggle input[type="checkbox"]:checked::after {
+  content: '';
+  position: absolute;
+  left: 6px; top: 3px;
+  width: 5px; height: 9px;
+  border: 2px solid #FFFFFF;
+  border-top: none;
+  border-left: none;
+  transform: rotate(45deg);
+}
 .goal-cb { margin: 0; }
 .goal-text {
   cursor: text;
