@@ -133,77 +133,85 @@ body {
 }
 
 /* ---------------------------------------------------------------- */
-/* 3-column dashboard grid. Sidebars are subtly tinted vs main so   */
-/* the eye picks up the column boundary even when the cards aren't  */
-/* visually contained by their own panel borders.                   */
+/* 3-column dashboard grid: Goals | Paste-notes | Today.            */
+/* Settings live in the profile modal (see "Profile modal" section  */
+/* below) — there is no settings sidebar anymore.                   */
 /* ---------------------------------------------------------------- */
 
 .dashboard {
   display: grid;
-  grid-template-columns: 280px 1fr 380px;
-  gap: 24px;
-  max-width: 1400px;
+  grid-template-columns: 360px 1fr 400px;
+  gap: 20px;
+  align-items: start;
+  max-width: 1480px;
   margin: 0 auto;
-  padding: 24px 32px 32px;
+  padding: 24px 40px 60px;
 }
 
-.sidebar-left,
-.sidebar-right,
-.main-content {
+.card {
   background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 20px;
-  /* Each column is its own scroll context if its content overflows
-   * the viewport — keeps the columns aligned without dropping content
-   * off the bottom of the page. */
-  max-height: calc(100vh - 96px);
-  overflow-y: auto;
+  border-radius: 14px;
+  padding: 24px;
 }
-.main-content { padding: 24px; }
 
-/* Stack to a single column on narrower windows. 1024px is the
- * Chrome side-panel cutoff and a common laptop split-screen width
- * — below that the 3-up layout gets cramped. */
-@media (max-width: 1024px) {
+.card-eyebrow {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin: 0 0 16px;
+}
+
+@media (max-width: 1180px) {
+  .dashboard {
+    grid-template-columns: 300px 1fr 340px;
+    gap: 16px;
+    padding: 24px 24px 40px;
+  }
+}
+@media (max-width: 980px) {
   .dashboard {
     grid-template-columns: 1fr;
   }
-  .sidebar-left,
-  .sidebar-right,
-  .main-content {
-    max-height: none;
-  }
 }
 
 /* ---------------------------------------------------------------- */
-/* Section headings — the "stats" h2 style is the dashboard standard */
-/* so columns look consistent.                                       */
+/* Section headings — h3 is the dashboard standard sub-heading      */
+/* style inside cards.                                              */
 /* ---------------------------------------------------------------- */
 
-.dashboard h2 {
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--mute);
-  margin: 0 0 12px;
-  font-weight: 600;
-}
 .dashboard h3,
 .summary-subhead {
   font-size: 13px;
   margin: 12px 0 6px;
   color: var(--ink);
   font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+.dashboard h4 {
+  font-size: 12px;
+  margin: 10px 0 4px;
+  color: var(--ink);
+  font-weight: 600;
 }
 
-.settings-block,
 .stats-block {
   margin-bottom: 22px;
 }
-.settings-block:last-child,
 .stats-block:last-child {
   margin-bottom: 0;
+}
+
+/* Extract goals: right-align the action button per spec. */
+.notes-action-row {
+  justify-content: flex-end;
+}
+.notes-action-row .status {
+  margin-right: auto;
 }
 
 .inline-h2 {
@@ -355,26 +363,9 @@ button.primary:disabled {
 .muted { color: var(--mute); }
 .small { font-size: 12px; }
 
-/* "Developer settings" disclosure at the bottom of the Settings
- * sidebar — kept low-contrast on purpose so it doesn't compete with
- * the real settings above. No card background or border on the
- * collapsed state; just a quiet summary that opens to plain content. */
-.dev-settings {
-  margin-top: 16px;
-  border-top: 1px dashed var(--line);
-  padding-top: 12px;
-}
-.dev-settings > summary {
-  cursor: pointer;
-  user-select: none;
-  padding: 4px 0;
-}
-
 /* ---------------------------------------------------------------- */
 /* Goals — main column                                               */
 /* ---------------------------------------------------------------- */
-
-.extract-heading { margin-top: 32px; }
 
 .suggestions {
   margin-top: 16px;
@@ -1149,4 +1140,122 @@ button.primary:disabled {
 }
 .schedule-delete-btn[hidden] {
   display: none;
+}
+
+/* ---------------------------------------------------------------- */
+/* Profile modal — houses all settings (Identity / Strict mode /    */
+/* Nudges / Summary / Backend / Developer / Glossary). Triggered    */
+/* from the topbar profile button. Closes on X, ESC, or backdrop    */
+/* click. Animation slides in from 8px below over 320ms.            */
+/* ---------------------------------------------------------------- */
+
+.profile-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 12, 24, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 40px 20px;
+  z-index: 100;
+}
+.profile-modal-backdrop[hidden] {
+  display: none;
+}
+
+.profile-modal {
+  width: 560px;
+  max-width: calc(100vw - 40px);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.18);
+  animation: modal-in 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.profile-modal-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 22px 24px 18px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--line-soft, var(--line));
+}
+.profile-modal-head h2 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  color: var(--ink);
+  margin: 0;
+}
+.profile-modal-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: transparent;
+  border: 0;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--mute);
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.profile-modal-close:hover {
+  color: var(--ink);
+  background: var(--cream-soft, var(--cream));
+}
+
+.profile-modal-body {
+  padding: 18px 24px 24px;
+}
+
+.modal-section {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line-soft, var(--line));
+}
+.modal-section:last-child {
+  border-bottom: 0;
+}
+
+.modal-section-title {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--mute);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  margin: 0 0 12px;
+}
+
+.modal-help-text {
+  margin: 4px 0 8px;
+}
+
+.developer-disclosure > summary {
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--mute);
 }

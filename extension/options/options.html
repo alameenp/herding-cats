@@ -44,7 +44,7 @@
           class="profile-button"
           id="profileButton"
           aria-label="Profile and settings"
-          title="Profile (coming in PR 4)"
+          title="Profile"
         >
           <img src="../icons/logo.svg" alt="" width="20" height="20" />
         </button>
@@ -53,118 +53,10 @@
 
     <main class="dashboard">
       <!-- ============================================================ -->
-      <!-- LEFT — settings sidebar                                       -->
+      <!-- LEFT — Goals card                                             -->
       <!-- ============================================================ -->
-      <aside class="sidebar-left" aria-label="Settings">
-        <section class="settings-block">
-          <h2>Profile</h2>
-          <label for="profileName">Your name</label>
-          <input
-            id="profileName"
-            type="text"
-            maxlength="40"
-            placeholder="Alex"
-          />
-
-          <label for="userAliases">Aliases</label>
-          <p class="muted small">
-            Comma-separated. Helps the extract-from-notes feature pick out
-            tasks addressed to you.
-          </p>
-          <input
-            id="userAliases"
-            type="text"
-            maxlength="200"
-            placeholder="AP, ameen, ameen@example.com"
-          />
-
-          <label>Tone</label>
-          <fieldset class="tone-group" id="profileTone">
-            <label class="tone-option">
-              <input type="radio" name="tone" value="gentle" />
-              <span>Gentle</span>
-            </label>
-            <label class="tone-option">
-              <input type="radio" name="tone" value="direct" />
-              <span>Direct</span>
-            </label>
-            <label class="tone-option">
-              <input type="radio" name="tone" value="dry_humor" />
-              <span>Dry humor</span>
-            </label>
-          </fieldset>
-        </section>
-
-        <section class="settings-block">
-          <h2>Toggles</h2>
-
-          <label class="tone-option" for="strictModeEnabled">
-            <input type="checkbox" id="strictModeEnabled" />
-            <span>Strict mode</span>
-          </label>
-          <p class="muted small strict-warning">
-            Off-track pages get redirected to a "stay on task" page. 5 min
-            escape per site, with more frequent nudges in that window.
-          </p>
-
-          <div class="schedules-section" id="strictSchedules">
-            <h3 class="schedules-section-title">Schedules</h3>
-            <p class="muted small schedules-section-desc">
-              Auto-toggle strict mode on a weekly repeat. Manual toggle wins
-              until the next scheduled transition.
-            </p>
-            <button type="button" id="addScheduleBtn" class="add-schedule-btn">
-              + Add schedule
-            </button>
-            <ul id="scheduleList" class="schedule-list">
-              <!-- Rows rendered by renderScheduleList() in options.js -->
-            </ul>
-            <p class="muted small schedules-upgrade-hint" id="scheduleUpgradeHint" hidden>
-              Pro feature — upgrade to add unlimited schedules.
-            </p>
-          </div>
-
-          <label class="tone-option" for="nudgeAudioEnabled">
-            <input type="checkbox" id="nudgeAudioEnabled" />
-            <span>Spoken nudges</span>
-          </label>
-
-          <p class="muted small">
-            Nudges appear as a banner on the page you're viewing.
-          </p>
-
-          <div class="row">
-            <button id="testVoice">Test voice</button>
-            <span class="status" id="testVoiceStatus"></span>
-          </div>
-        </section>
-
-        <section class="settings-block">
-          <h2>Glossary</h2>
-          <p class="muted small">
-            Your saved terms, definitions, and examples.
-          </p>
-          <button class="primary" id="openGlossary">Open glossary →</button>
-        </section>
-
-        <details class="dev-settings">
-          <summary class="muted small">Developer settings</summary>
-          <label for="backendUrl">URL</label>
-          <input id="backendUrl" type="url" />
-          <label for="userApiKey">Your API key</label>
-          <input id="userApiKey" type="password" placeholder="sk-..." />
-          <div class="row">
-            <button id="testConnection">Test</button>
-            <span class="status" id="connStatus"></span>
-          </div>
-        </details>
-      </aside>
-
-      <!-- ============================================================ -->
-      <!-- MAIN — goals                                                  -->
-      <!-- ============================================================ -->
-      <section class="main-content" aria-label="Goals">
-        <h2>Goals</h2>
+      <section class="card goals-col" aria-label="Goals">
+        <p class="card-eyebrow">Goals</p>
         <p class="muted small">
           Pick at most 5 things that matter today or this week. More goals
           dilute focus — most teams that ship work on three to five
@@ -220,8 +112,13 @@
         <p class="muted small" id="goalListEmpty" hidden>
           Add your first goal above to start being classified.
         </p>
+      </section>
 
-        <h3 class="extract-heading">Or paste meeting notes / brief</h3>
+      <!-- ============================================================ -->
+      <!-- MIDDLE — Paste-notes / extract goals card                     -->
+      <!-- ============================================================ -->
+      <section class="card notes-col" aria-label="Paste meeting notes">
+        <p class="card-eyebrow">Or paste meeting notes / brief</p>
         <p class="muted small">
           We'll extract action items as goals using the LLM. Pick the
           ones you want, then they're appended to your list above.
@@ -231,9 +128,9 @@
           rows="6"
           placeholder="Paste meeting transcript, project brief, or todo dump here..."
         ></textarea>
-        <div class="row">
-          <button id="extract-btn">Extract goals</button>
+        <div class="row notes-action-row">
           <span class="status" id="extract-status"></span>
+          <button id="extract-btn" class="primary">Extract goals</button>
         </div>
         <div id="extract-suggestions" class="suggestions" hidden>
           <p class="muted small">
@@ -259,11 +156,12 @@
       </section>
 
       <!-- ============================================================ -->
-      <!-- RIGHT — stats                                                 -->
+      <!-- RIGHT — Today card (stats + summary + recent activity)        -->
       <!-- ============================================================ -->
-      <aside class="sidebar-right" aria-label="Stats">
+      <section class="card today-col" aria-label="Today">
+        <p class="card-eyebrow">Today</p>
+
         <section class="stats-block">
-          <h2>Today</h2>
           <div class="chart-wrap">
             <canvas id="todayPie" aria-label="Today's category split"></canvas>
             <p class="muted small chart-empty" id="todayPieEmpty" hidden>
@@ -274,7 +172,7 @@
         </section>
 
         <section class="stats-block">
-          <h2>Time per category</h2>
+          <h3>Time per category</h3>
           <div class="period-selector" role="tablist" aria-label="Period">
             <button
               class="period-btn"
@@ -310,15 +208,15 @@
         </section>
 
         <section class="stats-block daily-summary">
-          <h2>Today's summary</h2>
+          <h3>Today's summary</h3>
           <p class="muted small" id="daily-summary-empty">
             No summary yet today.
           </p>
           <div id="daily-summary-content" hidden>
             <div id="daily-summary-text" class="summary-text"></div>
-            <h3 class="summary-subhead">Wins</h3>
+            <h4 class="summary-subhead">Wins</h4>
             <ul id="daily-summary-wins" class="summary-bullets"></ul>
-            <h3 class="summary-subhead">Gaps</h3>
+            <h4 class="summary-subhead">Gaps</h4>
             <ul id="daily-summary-gaps" class="summary-bullets"></ul>
             <div
               id="daily-summary-tomorrow"
@@ -331,20 +229,11 @@
             <span class="status" id="summarizeStatus"></span>
           </div>
           <p class="muted small" id="summarizeQuota"></p>
-
-          <div class="summary-schedule muted small">
-            <label for="autoSummaryTime">Auto-summary time</label>
-            <p>
-              If you don't summarize manually, we'll auto-run at this
-              time each day.
-            </p>
-            <input id="autoSummaryTime" type="time" />
-          </div>
         </section>
 
         <section class="stats-block">
           <details>
-            <summary><h2 class="inline-h2">Recent activity</h2></summary>
+            <summary><h3 class="inline-h2">Recent activity</h3></summary>
             <p class="muted small">
               Last 200 classifications, kept locally.
             </p>
@@ -352,7 +241,7 @@
             <button id="clearEvents">Clear history</button>
           </details>
         </section>
-      </aside>
+      </section>
     </main>
 
     <!--
@@ -436,6 +325,164 @@
             >Save</button>
           </div>
         </footer>
+      </div>
+    </div>
+
+    <!--
+      Profile modal. Lives at body-level so its centered card + backdrop
+      aren't constrained by any column scroll context. Hidden by default;
+      options.js toggles the `hidden` attribute on #profileModalBackdrop
+      when the topbar profile button is clicked. All settings that used
+      to live in the left sidebar are now housed inside this modal —
+      element IDs preserved so the existing autosave loop keeps working
+      with zero changes.
+    -->
+    <div class="profile-modal-backdrop" id="profileModalBackdrop" hidden>
+      <div
+        class="profile-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="profileModalTitle"
+      >
+        <div class="profile-modal-head">
+          <h2 id="profileModalTitle">Profile</h2>
+          <button
+            type="button"
+            class="profile-modal-close"
+            id="profileModalClose"
+            aria-label="Close profile"
+          >×</button>
+        </div>
+        <div class="profile-modal-body">
+
+          <section class="modal-section" data-section="identity">
+            <h3 class="modal-section-title">Identity</h3>
+            <label for="profileName">Your name</label>
+            <input
+              id="profileName"
+              type="text"
+              maxlength="40"
+              placeholder="Alex"
+            />
+
+            <label for="userAliases">Aliases</label>
+            <p class="muted small modal-help-text">
+              Comma-separated. Helps the extract-from-notes feature pick out
+              tasks addressed to you.
+            </p>
+            <input
+              id="userAliases"
+              type="text"
+              maxlength="200"
+              placeholder="AP, ameen, ameen@example.com"
+            />
+
+            <label>Tone</label>
+            <fieldset class="tone-group" id="profileTone">
+              <label class="tone-option">
+                <input type="radio" name="tone" value="gentle" />
+                <span>Gentle</span>
+              </label>
+              <label class="tone-option">
+                <input type="radio" name="tone" value="direct" />
+                <span>Direct</span>
+              </label>
+              <label class="tone-option">
+                <input type="radio" name="tone" value="dry_humor" />
+                <span>Dry humor</span>
+              </label>
+            </fieldset>
+          </section>
+
+          <section class="modal-section" data-section="strict-mode">
+            <h3 class="modal-section-title">Strict mode</h3>
+            <label class="tone-option" for="strictModeEnabled">
+              <input type="checkbox" id="strictModeEnabled" />
+              <span>Strict mode</span>
+            </label>
+            <p class="muted small strict-warning">
+              Off-track pages get redirected to a "stay on task" page. 5 min
+              escape per site, with more frequent nudges in that window.
+            </p>
+
+            <div class="schedules-section" id="strictSchedules">
+              <h4 class="schedules-section-title">Schedules</h4>
+              <p class="muted small schedules-section-desc">
+                Auto-toggle strict mode on a weekly repeat. Manual toggle wins
+                until the next scheduled transition.
+              </p>
+              <button type="button" id="addScheduleBtn" class="add-schedule-btn">
+                + Add schedule
+              </button>
+              <ul id="scheduleList" class="schedule-list">
+                <!-- Rows rendered by renderScheduleList() in options.js -->
+              </ul>
+              <p class="muted small schedules-upgrade-hint" id="scheduleUpgradeHint" hidden>
+                Pro feature — upgrade to add unlimited schedules.
+              </p>
+            </div>
+          </section>
+
+          <section class="modal-section" data-section="nudges">
+            <h3 class="modal-section-title">Nudges</h3>
+            <label class="tone-option" for="nudgeAudioEnabled">
+              <input type="checkbox" id="nudgeAudioEnabled" />
+              <span>Spoken nudges</span>
+            </label>
+            <p class="muted small modal-help-text">
+              Nudges appear as a banner on the page you're viewing.
+            </p>
+            <div class="row">
+              <button id="testVoice">Test voice</button>
+              <span class="status" id="testVoiceStatus"></span>
+            </div>
+          </section>
+
+          <section class="modal-section" data-section="summary">
+            <h3 class="modal-section-title">Summary</h3>
+            <div class="summary-schedule">
+              <label for="autoSummaryTime">Auto-summary time</label>
+              <p class="muted small modal-help-text">
+                If you don't summarize manually, we'll auto-run at this
+                time each day.
+              </p>
+              <input id="autoSummaryTime" type="time" />
+            </div>
+          </section>
+
+          <section class="modal-section" data-section="backend">
+            <h3 class="modal-section-title">Backend</h3>
+            <label for="backendUrl">URL</label>
+            <input id="backendUrl" type="url" />
+            <label for="userApiKey">Your API key</label>
+            <input id="userApiKey" type="password" placeholder="sk-..." />
+            <div class="row">
+              <button id="testConnection">Test connection</button>
+              <span class="status" id="connStatus"></span>
+            </div>
+          </section>
+
+          <section class="modal-section" data-section="developer">
+            <details class="developer-disclosure">
+              <summary>Developer settings</summary>
+              <p class="modal-help-text muted small">
+                Advanced flags and debugging tools. Stub for now — to be
+                filled in a future PR.
+              </p>
+            </details>
+          </section>
+
+          <section class="modal-section" data-section="glossary-link">
+            <h3 class="modal-section-title">Glossary</h3>
+            <p class="muted small modal-help-text">
+              Your saved terms, definitions, and examples.
+            </p>
+            <button type="button" class="primary" id="openGlossaryFromModal">
+              Open glossary →
+            </button>
+          </section>
+
+        </div>
       </div>
     </div>
 

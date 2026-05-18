@@ -1536,14 +1536,14 @@ async function main() {
     else debouncedSaver.schedule();
   }
 
-  // Wire change listeners. Scope is the whole left sidebar (which
-  // catches the dev-settings <details> too) plus the lone time input
-  // in the right-sidebar summary block. Buttons are excluded by
-  // querying input/textarea only — keeps Test / Test voice / Open
-  // glossary out of the autosave loop.
+  // Wire change listeners. Scope is the profile modal — all settings
+  // live there since the PR 3+4 reshape removed the sidebar. Buttons
+  // are excluded by querying input/textarea only — keeps Test
+  // connection / Test voice / Open glossary out of the autosave loop.
+  // The summary-schedule input lives inside the modal too now, so the
+  // single `.profile-modal` selector covers everything.
   const settingsInputs = document.querySelectorAll(
-    '.sidebar-left input, .sidebar-left textarea, ' +
-    '.summary-schedule input[type="time"]',
+    '.profile-modal input, .profile-modal textarea',
   );
   for (const el of settingsInputs) {
     if (el.dataset.autosaveSkip === "true") continue;
@@ -1597,9 +1597,13 @@ async function main() {
   document.getElementById("summarizeBtn").addEventListener("click", () => runManualSummary(storage));
 
   // ---- Open glossary --------------------------------------------------
+  // The original sidebar "Open glossary" button (#openGlossary) was
+  // removed in the PR 3+4 grid reshape. The modal version uses a new
+  // ID so a future PR can re-introduce a dashboard entry-point without
+  // ID collisions. Optional chaining for safety in case markup drifts.
   document
-    .getElementById("openGlossary")
-    .addEventListener("click", () => _openGlossaryPage());
+    .getElementById("openGlossaryFromModal")
+    ?.addEventListener("click", () => _openGlossaryPage());
 
   // ---- Topbar navigation ---------------------------------------------
   // Brand + active "Dashboard" link are href="#" so they need
@@ -1632,10 +1636,42 @@ async function main() {
       window.open(url, "_blank");
     }
   });
-  document.getElementById("profileButton")?.addEventListener("click", () => {
-    // Profile modal arrives in PR 4 — this stub keeps the button live
-    // so a11y focus/hover styles can be verified in PR 2.
-    console.log("[herding-cats] profile modal arriving in PR 4");
+  // ---- Profile modal -------------------------------------------------
+  // The modal houses all settings that used to live in the left
+  // sidebar. Open/close via the topbar profile button, the X, ESC,
+  // or a click on the backdrop itself. Focus returns to the trigger
+  // on close. Focus-trap (cycling Tab inside the modal) is left for
+  // a follow-up — the modal is small and screen-reader users can
+  // navigate it linearly without it.
+  const _profileBtn = document.getElementById("profileButton");
+  const _profileBackdrop = document.getElementById("profileModalBackdrop");
+  const _profileClose = document.getElementById("profileModalClose");
+
+  function _openProfileModal() {
+    if (!_profileBackdrop) return;
+    _profileBackdrop.removeAttribute("hidden");
+    const first = _profileBackdrop.querySelector(
+      "input, button, select, textarea, [tabindex]:not([tabindex='-1'])",
+    );
+    if (first && typeof first.focus === "function") first.focus();
+  }
+  function _closeProfileModal() {
+    if (!_profileBackdrop) return;
+    _profileBackdrop.setAttribute("hidden", "");
+    if (_profileBtn && typeof _profileBtn.focus === "function") {
+      _profileBtn.focus();
+    }
+  }
+
+  _profileBtn?.addEventListener("click", _openProfileModal);
+  _profileClose?.addEventListener("click", _closeProfileModal);
+  _profileBackdrop?.addEventListener("click", (e) => {
+    if (e.target === _profileBackdrop) _closeProfileModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!_profileBackdrop || _profileBackdrop.hasAttribute("hidden")) return;
+    _closeProfileModal();
   });
 
   for (const btn of document.querySelectorAll(".period-btn")) {
