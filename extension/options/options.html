@@ -140,8 +140,21 @@
       <!-- LEFT — Goals card (list only; new-goal form moved to middle)  -->
       <!-- ============================================================ -->
       <section class="card goals-col" aria-label="Goals">
-        <p class="card-eyebrow">Goals</p>
-        <p class="card-subtitle">Tap any row to see dates & details</p>
+        <div class="card-head">
+          <h2 class="card-title">Goals</h2>
+          <p class="card-sub">Tap any row to see dates &amp; details</p>
+        </div>
+
+        <p class="goal-rationale">
+          Pick up to 5. Fewer goals = sharper focus, faster classifications,
+          smaller bills.
+        </p>
+
+        <div class="goal-cap-reminder" id="goalCapReminder" hidden>
+          <span class="reminder-dot"></span>
+          You have 5+ active goals. Archive the stale ones so the live ones get
+          the model's full attention.
+        </div>
 
         <div class="goal-filter">
           <label class="goal-filter-label">
@@ -160,10 +173,10 @@
       <!-- MIDDLE — New goal (direct add OR extract from pasted notes)   -->
       <!-- ============================================================ -->
       <section class="card notes-col" aria-label="New goal">
-        <p class="card-eyebrow">New goal</p>
-        <p class="card-subtitle">
-          Add a goal directly, or paste notes for us to extract action items
-        </p>
+        <div class="card-head">
+          <h2 class="card-title">New goal</h2>
+          <p class="card-sub">Add a goal directly, or paste notes for us to extract action items</p>
+        </div>
 
         <div class="goal-add">
           <!-- Soft cap warning. Hidden by default; options.js toggles
@@ -213,11 +226,8 @@
 
         <hr class="card-divider" />
 
-        <p class="card-eyebrow">Or paste meeting notes &amp; briefs</p>
-        <p class="muted small">
-          We'll extract action items as goals using the LLM. Pick the
-          ones you want, then they're appended to your list above.
-        </p>
+        <h3>Or paste meeting notes &amp; briefs</h3>
+        <p class="help">We'll extract action items as goals. Pick the ones that fit; they're appended to the list on the left.</p>
         <textarea
           id="extract-input"
           rows="6"
