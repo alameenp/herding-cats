@@ -17,7 +17,9 @@
     {
       "resources": [
         "content/nudge_banner.css",
-        "content/glossary_popup.css"
+        "content/nudge_overlay.css",
+        "content/glossary_popup.css",
+        "assets/nudge/cats-herded.mp4"
       ],
       "matches": ["<all_urls>"]
     }

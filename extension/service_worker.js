@@ -264,6 +264,19 @@ function _safeHostname(url) {
 const STRICT_COOLDOWN_PREFIX = "strict_cooldown_";
 const STRICT_LAST_NUDGE_PREFIX = "strict_last_nudge_";
 
+// Pure cooldown writer for the overlay "Stay on this page" path.
+// Reuses the strict-mode cooldown prefix + the user-configured
+// `strictModeCooldownMs` (default 5 min) so an intervene click from
+// the overlay and a "Back to my page" click from the strict redirect
+// observe the same per-domain quiet window. Exported for testability.
+export async function recordOverlayCooldown(storage, domain, now = Date.now()) {
+  if (!domain || typeof domain !== "string") return false;
+  const settings = await storage.getSettings();
+  const cooldownMs = Number(settings.strictModeCooldownMs) || 5 * 60 * 1000;
+  await storage.set(`${STRICT_COOLDOWN_PREFIX}${domain}`, now + cooldownMs);
+  return true;
+}
+
 function _hostnameOf(url) {
   try {
     return new URL(url).hostname;
@@ -674,6 +687,29 @@ if (typeof chrome !== "undefined" && chrome.tabs && chrome.tabs.onUpdated) {
             sendResponse({ ok: false, error: String(err) });
           });
         return true; // keep the message channel open for async sendResponse
+      }
+      if (msg.type === "nudge_overlay_intervene") {
+        // User clicked "Stay on this page" inside the blur-overlay
+        // nudge. Set the strict-mode cooldown key for the domain so
+        // subsequent nudges in the next 5 min enter the cooldown
+        // branch instead of re-firing the overlay. Same key + same
+        // expiry the strict-mode redirect "Back to page" button uses.
+        const domain =
+          (msg.domain && String(msg.domain)) ||
+          (() => {
+            try {
+              return new URL(msg.url || "").hostname;
+            } catch {
+              return "";
+            }
+          })();
+        recordOverlayCooldown(new Storage(), domain)
+          .then((ok) => sendResponse({ ok }))
+          .catch((err) => {
+            console.warn("[herding-cats] overlay intervene cooldown failed", err);
+            sendResponse({ ok: false, error: String(err) });
+          });
+        return true;
       }
       if (msg.type === "GET_OPEN_TABS_CLASSIFIED") {
         // The strict page asks for this on load. We fan out to

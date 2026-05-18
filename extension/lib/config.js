@@ -147,6 +147,20 @@ export const NUDGE_DELIVERY_OPTIONS = ["os", "in_page", "both"];
 // 0 to disable the auto-fade (banner persists until clicked).
 export const IN_PAGE_BANNER_LINGER_MS = 30_000;
 
+// Default countdown for the new overlay nudge. 7 seconds is the sweet
+// spot: long enough for the user to read the message + see the video,
+// short enough that they don't feel held hostage. Read by lib/nudge.js
+// when injecting the overlay.
+export const NUDGE_OVERLAY_COUNTDOWN_SECONDS = 7;
+
+// Kill switch for the new blur-overlay nudge. When `false` (default),
+// the in-page surface renders the new overlay (cats-herded video,
+// countdown, intervene button). When `true`, lib/nudge.js falls back
+// to the original banner code path (nudge_banner.js / nudge_banner.css).
+// Flip to `true` if the overlay misbehaves in production; the old
+// banner code stays dormant but reachable for exactly this rollback.
+export const NUDGE_USE_LEGACY_BANNER = false;
+
 // Query parameters stripped during URL canonicalization. These are
 // tracking / per-session / view-state params that don't change what the
 // page is *about*. Semantic params like `q=` (search), `v=` (YouTube
