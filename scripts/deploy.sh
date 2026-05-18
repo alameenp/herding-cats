@@ -47,6 +47,13 @@ PROMPT_PATH: prompts/classify_v4_distracting_with_nudge.txt
 RATE_LIMIT: 60/minute
 DAILY_QUOTA_PER_IP: "50"
 DAILY_LLM_BUDGET_USD: "5.0"
+# DEMO-WEEK ONLY (May 18 demo): activates the kill switch shipped in
+# PR #120. While true, /predict, /compact, /summary, /extract-goals,
+# /glossary/generate skip both the per-IP quota check AND the budget
+# check. Revert to "false" (or remove the line) AFTER the demo —
+# CALENDAR REMINDER MAY 19 — otherwise prod runs without abuse
+# protection indefinitely.
+ABUSE_DISABLED: "true"
 ALLOWED_ORIGINS_REGEX: '^(chrome-extension://.*|http://localhost:.*|https://.*\.run\.app)$'
 CORS_ALLOWED_ORIGINS: '["chrome-extension://*","http://localhost:*"]'
 MEMORY_ENABLE: "false"
