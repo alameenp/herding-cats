@@ -109,6 +109,31 @@ function _renderGoalRow(storage, goal) {
   text.title = "Click to edit";
   text.addEventListener("click", () => _startTextEdit(storage, li, goal, text));
 
+  // Chevron toggles the per-row details (dates + delete). Collapsed by
+  // default per the mockup — keeps the row to checkbox + title + chevron,
+  // so the 1fr title cell has room to breathe in the 360px column.
+  const chevron = document.createElement("button");
+  chevron.type = "button";
+  chevron.className = "goal-chevron";
+  chevron.setAttribute("aria-label", "Show details");
+  chevron.setAttribute("aria-expanded", "false");
+  chevron.textContent = "▾";
+  chevron.addEventListener("click", () => {
+    const expanded = li.dataset.expanded === "true";
+    if (expanded) {
+      delete li.dataset.expanded;
+      chevron.setAttribute("aria-expanded", "false");
+      chevron.setAttribute("aria-label", "Show details");
+    } else {
+      li.dataset.expanded = "true";
+      chevron.setAttribute("aria-expanded", "true");
+      chevron.setAttribute("aria-label", "Hide details");
+    }
+  });
+
+  const details = document.createElement("div");
+  details.className = "goal-details";
+
   const dates = document.createElement("div");
   dates.className = "goal-dates";
 
@@ -154,11 +179,13 @@ function _renderGoalRow(storage, goal) {
     await renderGoals(storage);
   });
 
+  details.append(dates, del);
+
   // `workingUrl` used to render here as a per-goal URL input. Removed
   // alongside the Strict-Mode redesign that shows the user's open
   // productive tabs instead — the field stays in storage as a
   // tombstone (see lib/storage.js) but no UI reads or writes it.
-  li.append(cb, text, dates, del);
+  li.append(cb, text, chevron, details);
   return li;
 }
 
@@ -1683,6 +1710,28 @@ async function main() {
         b.setAttribute("aria-selected", String(b === btn));
       }
       await renderPeriodBar(storage);
+    });
+  }
+
+  // Chart-type toggle (bar / pie). Both charts render independently on
+  // load — this handler flips the `hidden` attribute so a single canvas
+  // is visible at a time, then nudges Chart.js to resize. The pie
+  // wrapper starts `hidden`, so the first reveal needs a resize() to
+  // pick up its real width — without it Chart.js keeps the 0x0 layout
+  // it computed during the initial off-screen render.
+  for (const btn of document.querySelectorAll(".chart-toggle-btn")) {
+    btn.addEventListener("click", () => {
+      const target = btn.dataset.chart;
+      if (!target) return;
+      for (const b of document.querySelectorAll(".chart-toggle-btn")) {
+        b.setAttribute("aria-pressed", String(b.dataset.chart === target));
+      }
+      for (const c of document.querySelectorAll("[data-chart-id]")) {
+        if (c.dataset.chartId === target) c.removeAttribute("hidden");
+        else c.setAttribute("hidden", "");
+      }
+      if (target === "pie" && charts.today) charts.today.resize();
+      if (target === "bar" && charts.period) charts.period.resize();
     });
   }
 

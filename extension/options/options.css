@@ -165,6 +165,26 @@ body {
   margin: 0 0 16px;
 }
 
+/* Card subtitle — sits directly under .card-eyebrow as a one-line hint.
+ * Used in 3 places: goals card ("Tap any row to see dates & details"),
+ * new-goal card (notes-col, "Add a goal directly, or paste notes…"),
+ * and today card ("X minutes tracked today"). */
+.card-subtitle {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  color: var(--mute);
+  margin: 0 0 16px;
+  line-height: 1.4;
+}
+
+/* Horizontal divider between new-goal form and paste-notes sub-section
+ * inside the middle card. */
+.card-divider {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 24px 0;
+}
+
 @media (max-width: 1180px) {
   .dashboard {
     grid-template-columns: 300px 1fr 340px;
@@ -438,10 +458,17 @@ button.primary:disabled {
   border-radius: 6px;
   background: var(--cream);
 }
+/* Collapsed row: checkbox + title + chevron. The 1fr title cell MUST have
+ * min-width: 0 on `.goal-text` so it can shrink below its intrinsic word
+ * width — without it, the two 130px date inputs (when they were in the
+ * main row) consumed all 312px of usable column width and squeezed the
+ * 1fr title to 0px, which combined with `word-break: break-word` wrapped
+ * every character to its own line. Dates + delete now live inside a
+ * `.goal-details` row that only displays when `data-expanded="true"`. */
 .goal-item {
   display: grid;
-  grid-template-columns: auto 1fr auto auto;
-  gap: 10px;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 12px;
   align-items: center;
   padding: 10px 12px;
   border-bottom: 1px solid var(--line);
@@ -452,9 +479,39 @@ button.primary:disabled {
 .goal-cb { margin: 0; }
 .goal-text {
   cursor: text;
-  word-break: break-word;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .goal-text-edit { width: 100%; }
+
+.goal-chevron {
+  background: transparent;
+  border: 0;
+  color: var(--mute);
+  font-size: 14px;
+  line-height: 1;
+  padding: 4px 6px;
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+.goal-chevron:hover { color: var(--ink); background: transparent; }
+.goal-item[data-expanded="true"] .goal-chevron {
+  transform: rotate(180deg);
+}
+
+.goal-details {
+  grid-column: 1 / -1;
+  display: none;
+  padding-top: 10px;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.goal-item[data-expanded="true"] .goal-details {
+  display: flex;
+}
 
 .goal-dates { display: flex; gap: 4px; }
 .goal-date {
@@ -638,6 +695,60 @@ button.primary:disabled {
 }
 .period-btn:hover:not([aria-selected="true"]) {
   color: var(--ink);
+}
+
+/* Chart-type toggle (bar / pie) — sits next to the range tabs. Bar
+ * is active by default; clicking pie swaps the visible canvas via
+ * the `[data-chart-id][hidden]` rule below. */
+.chart-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  flex-wrap: wrap;
+}
+.chart-controls .period-selector {
+  margin: 0;
+  flex: 1 1 auto;
+}
+.chart-type-toggle {
+  display: flex;
+  gap: 0;
+  background: var(--cream);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px;
+}
+.chart-toggle-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: var(--mute);
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0;
+}
+.chart-toggle-btn[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.chart-toggle-btn:hover:not([aria-pressed="true"]) {
+  color: var(--ink);
+}
+
+.chart-stack {
+  position: relative;
+}
+[data-chart-id][hidden] {
+  display: none;
 }
 
 .summary-text {

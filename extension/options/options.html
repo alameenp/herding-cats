@@ -53,15 +53,32 @@
 
     <main class="dashboard">
       <!-- ============================================================ -->
-      <!-- LEFT — Goals card                                             -->
+      <!-- LEFT — Goals card (list only; new-goal form moved to middle)  -->
       <!-- ============================================================ -->
       <section class="card goals-col" aria-label="Goals">
         <p class="card-eyebrow">Goals</p>
-        <p class="muted small">
-          Pick at most 5 things that matter today or this week. More goals
-          dilute focus — most teams that ship work on three to five
-          priorities. Date range is optional. Only active (not completed,
-          in date range) goals are sent to the classifier.
+        <p class="card-subtitle">Tap any row to see dates & details</p>
+
+        <div class="goal-filter">
+          <label class="goal-filter-label">
+            <input type="checkbox" id="showCompleted" />
+            <span class="small muted">Show completed</span>
+          </label>
+        </div>
+
+        <ul id="goalList" class="goal-list"></ul>
+        <p class="muted small" id="goalListEmpty" hidden>
+          Add your first goal above to start being classified.
+        </p>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- MIDDLE — New goal (direct add OR extract from pasted notes)   -->
+      <!-- ============================================================ -->
+      <section class="card notes-col" aria-label="New goal">
+        <p class="card-eyebrow">New goal</p>
+        <p class="card-subtitle">
+          Add a goal directly, or paste notes for us to extract action items
         </p>
 
         <div class="goal-add">
@@ -101,24 +118,9 @@
           <p class="status" id="addGoalStatus"></p>
         </div>
 
-        <div class="goal-filter">
-          <label class="goal-filter-label">
-            <input type="checkbox" id="showCompleted" />
-            <span class="small muted">Show completed</span>
-          </label>
-        </div>
+        <hr class="card-divider" />
 
-        <ul id="goalList" class="goal-list"></ul>
-        <p class="muted small" id="goalListEmpty" hidden>
-          Add your first goal above to start being classified.
-        </p>
-      </section>
-
-      <!-- ============================================================ -->
-      <!-- MIDDLE — Paste-notes / extract goals card                     -->
-      <!-- ============================================================ -->
-      <section class="card notes-col" aria-label="Paste meeting notes">
-        <p class="card-eyebrow">Or paste meeting notes / brief</p>
+        <p class="card-eyebrow">Or paste meeting notes &amp; briefs</p>
         <p class="muted small">
           We'll extract action items as goals using the LLM. Pick the
           ones you want, then they're appended to your list above.
@@ -160,50 +162,72 @@
       <!-- ============================================================ -->
       <section class="card today-col" aria-label="Today">
         <p class="card-eyebrow">Today</p>
-
-        <section class="stats-block">
-          <div class="chart-wrap">
-            <canvas id="todayPie" aria-label="Today's category split"></canvas>
-            <p class="muted small chart-empty" id="todayPieEmpty" hidden>
-              No browsing tracked yet today.
-            </p>
-          </div>
-          <p class="chart-legend small muted" id="todayPieTotal"></p>
-        </section>
+        <p class="card-subtitle" id="todayPieTotal"></p>
 
         <section class="stats-block">
           <h3>Time per category</h3>
-          <div class="period-selector" role="tablist" aria-label="Period">
-            <button
-              class="period-btn"
-              data-period="1"
-              role="tab"
-              aria-selected="false"
-            >
-              Today
-            </button>
-            <button
-              class="period-btn"
-              data-period="5"
-              role="tab"
-              aria-selected="true"
-            >
-              5 days
-            </button>
-            <button
-              class="period-btn"
-              data-period="14"
-              role="tab"
-              aria-selected="false"
-            >
-              2 weeks
-            </button>
+          <div class="chart-controls">
+            <div class="period-selector" role="tablist" aria-label="Period">
+              <button
+                class="period-btn"
+                data-period="1"
+                role="tab"
+                aria-selected="false"
+              >
+                Today
+              </button>
+              <button
+                class="period-btn"
+                data-period="5"
+                role="tab"
+                aria-selected="true"
+              >
+                5 days
+              </button>
+              <button
+                class="period-btn"
+                data-period="14"
+                role="tab"
+                aria-selected="false"
+              >
+                2 weeks
+              </button>
+            </div>
+            <!-- Chart-type toggle. Bar default, click pie to swap.
+                 Both canvases live in .chart-stack below; the active
+                 one has its `hidden` attribute removed. -->
+            <div class="chart-type-toggle" role="group" aria-label="Chart type">
+              <button
+                type="button"
+                class="chart-toggle-btn"
+                data-chart="bar"
+                aria-pressed="true"
+                aria-label="Bar chart"
+                title="Bar chart"
+              >▮▮</button>
+              <button
+                type="button"
+                class="chart-toggle-btn"
+                data-chart="pie"
+                aria-pressed="false"
+                aria-label="Pie chart"
+                title="Pie chart"
+              >◐</button>
+            </div>
           </div>
-          <div class="chart-wrap chart-wrap-bar">
-            <canvas id="periodBar" aria-label="Stacked time per day"></canvas>
-            <p class="muted small chart-empty" id="periodBarEmpty" hidden>
-              No data for this period yet.
-            </p>
+          <div class="chart-stack">
+            <div class="chart-wrap chart-wrap-bar" data-chart-id="bar">
+              <canvas id="periodBar" aria-label="Stacked time per day"></canvas>
+              <p class="muted small chart-empty" id="periodBarEmpty" hidden>
+                No data for this period yet.
+              </p>
+            </div>
+            <div class="chart-wrap" data-chart-id="pie" hidden>
+              <canvas id="todayPie" aria-label="Today's category split"></canvas>
+              <p class="muted small chart-empty" id="todayPieEmpty" hidden>
+                No browsing tracked yet today.
+              </p>
+            </div>
           </div>
         </section>
 
