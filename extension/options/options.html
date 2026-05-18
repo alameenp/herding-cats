@@ -146,8 +146,7 @@
         </div>
 
         <p class="goal-rationale">
-          Pick up to 5. Fewer goals = sharper focus, faster classifications,
-          smaller bills.
+          Pick up to 5 goals. Fewer goals = fewer distractions, sharper focus.
         </p>
 
         <div class="goal-cap-reminder" id="goalCapReminder" hidden>
@@ -387,39 +386,6 @@
           </div>
         </section>
 
-        <section class="stats-block daily-summary">
-          <h3>Today's summary</h3>
-          <p class="muted small" id="daily-summary-empty">
-            No summary yet today.
-          </p>
-          <div id="daily-summary-content" hidden>
-            <div id="daily-summary-text" class="summary-text"></div>
-            <h4 class="summary-subhead">Wins</h4>
-            <ul id="daily-summary-wins" class="summary-bullets"></ul>
-            <h4 class="summary-subhead">Gaps</h4>
-            <ul id="daily-summary-gaps" class="summary-bullets"></ul>
-            <div
-              id="daily-summary-tomorrow"
-              class="summary-tomorrow"
-              hidden
-            ></div>
-          </div>
-          <div class="row summary-action">
-            <button class="primary btn-with-paw" id="summarizeBtn">
-              <svg class="paw" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                <ellipse cx="3.5" cy="5" rx="1.4" ry="1.7"/>
-                <ellipse cx="7.2" cy="3.2" rx="1.4" ry="1.7"/>
-                <ellipse cx="11" cy="4.2" rx="1.4" ry="1.7"/>
-                <ellipse cx="13.6" cy="7.2" rx="1.2" ry="1.4"/>
-                <path d="M 4.5 11.5 Q 4.5 8 8 8 Q 11.5 8 11.5 11.5 Q 11.5 14 8 14 Q 4.5 14 4.5 11.5 Z"/>
-              </svg>
-              <span>Summarize my day</span>
-            </button>
-            <span class="status" id="summarizeStatus"></span>
-          </div>
-          <p class="muted small" id="summarizeQuota"></p>
-        </section>
-
         <section class="stats-block">
           <details>
             <summary><h3 class="inline-h2">Recent activity</h3></summary>
@@ -430,6 +396,43 @@
             <button id="clearEvents">Clear history</button>
           </details>
         </section>
+      </section>
+
+      <!-- Full-width "Today's summary" card spans all three columns at
+           the bottom of the grid. Moved out of today-col to match the
+           Pastel v7 reference layout. -->
+      <section class="card daily-summary-card" aria-label="Today's summary">
+        <div class="card-head daily-summary-head">
+          <div>
+            <h2 class="card-title">Today's summary</h2>
+            <p class="card-sub">A short read on your day, summarised by the cat in residence.</p>
+          </div>
+          <button class="primary btn-with-paw" id="summarizeBtn">
+            <svg class="paw" width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <ellipse cx="3.5" cy="5" rx="1.4" ry="1.7"/>
+              <ellipse cx="7.2" cy="3.2" rx="1.4" ry="1.7"/>
+              <ellipse cx="11" cy="4.2" rx="1.4" ry="1.7"/>
+              <ellipse cx="13.6" cy="7.2" rx="1.2" ry="1.4"/>
+              <path d="M 4.5 11.5 Q 4.5 8 8 8 Q 11.5 8 11.5 11.5 Q 11.5 14 8 14 Q 4.5 14 4.5 11.5 Z"/>
+            </svg>
+            <span>Summarize my day</span>
+          </button>
+        </div>
+        <p class="muted small" id="daily-summary-empty">
+          No summary yet today.
+        </p>
+        <div id="daily-summary-content" hidden>
+          <div id="daily-summary-text" class="summary-text"></div>
+          <h4 class="summary-subhead">Wins</h4>
+          <ul id="daily-summary-wins" class="summary-bullets"></ul>
+          <h4 class="summary-subhead">Gaps</h4>
+          <ul id="daily-summary-gaps" class="summary-bullets"></ul>
+          <div id="daily-summary-tomorrow" class="summary-tomorrow" hidden></div>
+        </div>
+        <div class="daily-summary-foot">
+          <span class="status" id="summarizeStatus"></span>
+          <p class="muted small" id="summarizeQuota"></p>
+        </div>
       </section>
     </main>
 

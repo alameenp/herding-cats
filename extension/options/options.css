@@ -203,6 +203,25 @@ body {
   padding: 24px 40px 60px;
 }
 
+/* Today's summary spans all three columns at the bottom of the grid.
+ * Layout: title + subtitle on left, Generate button right-aligned. */
+.daily-summary-card {
+  grid-column: 1 / -1;
+}
+.daily-summary-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.daily-summary-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.daily-summary-foot p { margin: 0; }
+
 .card {
   background: var(--paper);
   border: 1px solid var(--line);
@@ -254,23 +273,22 @@ body {
   line-height: 1.4;
 }
 
-/* 5-goal rationale — cream-soft pill above the show-completed checkbox.
- * Anti-jargon copy lives in options.html. */
+/* 5-goal rationale — plain inline copy above the show-completed
+ * checkbox. No tinted pill — sits flat on the white card. */
 .goal-rationale {
   font-size: 13px;
   line-height: 1.45;
   color: var(--mute);
   margin: 0 0 16px;
-  padding: 10px 14px;
-  background: var(--cream-soft);
-  border-radius: 8px;
 }
 
 /* ≥5-active-goal reminder banner. Shows / hides via the `hidden`
  * attribute toggled by refreshGoalCapReminder() in options.js. The
- * dot uses --accent (no --tabby token exists in brand.css; --accent is
- * the mauve-rose synonym). */
-.goal-cap-reminder {
+ * `:not([hidden])` scoping is load-bearing — without it the `display:
+ * flex` would override the [hidden] attribute's UA default of
+ * `display: none` and the banner would stay visible regardless of
+ * the JS toggle. */
+.goal-cap-reminder:not([hidden]) {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -383,7 +401,7 @@ textarea {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--cream);
+  background: var(--paper);
   font-family: var(--font-mono);
   font-size: 13px;
   color: var(--ink);
@@ -565,7 +583,7 @@ button.primary:disabled {
 .goal-add-row input[type="date"] {
   width: auto;
   min-width: 130px;
-  background: var(--cream);
+  background: var(--paper);
   border: 1px solid var(--line);
   color: var(--ink);
   padding: 6px 8px;
@@ -696,7 +714,7 @@ button.primary:disabled {
   width: 130px;
   font-size: 12px;
   padding: 4px 6px;
-  background: var(--cream);
+  background: var(--paper);
   border: 1px solid var(--line);
   color: var(--ink);
   border-radius: 4px;
