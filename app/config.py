@@ -66,6 +66,14 @@ class Settings(BaseSettings):
     UNLIMITED_RATE: str = "100000/minute"
 
     # ----- Abuse prevention (Cloud Run hosted free tier) -----
+    # DEMO-WEEK ONLY (May 2026): blanket kill switch for the per-IP daily
+    # quota and per-instance budget cap. When True, the /predict, /compact,
+    # /summary, /extract-goals, /glossary/generate handlers treat every
+    # request as BYO (which already bypasses abuse), so quota+budget paths
+    # never fire. Default False so production stays safe-by-default. Set via
+    # env var ABUSE_DISABLED=true in deploy.sh for the demo window; revert
+    # to false (or remove the var entirely) after the demo.
+    ABUSE_DISABLED: bool = False
     # Per-IP per-day cap on /predict and /compact. Requests with the BYO key
     # header below skip this entirely. Default 50/day.
     DAILY_QUOTA_PER_IP: int = 50

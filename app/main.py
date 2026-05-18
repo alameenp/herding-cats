@@ -247,6 +247,11 @@ def predict(
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
     byo = abuse.is_byo_key_request(request.headers)
+    # DEMO-WEEK kill switch (settings.ABUSE_DISABLED): treat every request
+    # as BYO so all downstream `if not byo` abuse paths short-circuit.
+    # BYO key routing for the LLM call is upstream of this re-assignment.
+    if settings.ABUSE_DISABLED:
+        byo = True
     ip = _client_ip(request)
 
     # Quota check (anonymous users only). Increment up-front so concurrent
@@ -321,6 +326,11 @@ def compact_endpoint(
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
     byo = abuse.is_byo_key_request(request.headers)
+    # DEMO-WEEK kill switch (settings.ABUSE_DISABLED): treat every request
+    # as BYO so all downstream `if not byo` abuse paths short-circuit.
+    # BYO key routing for the LLM call is upstream of this re-assignment.
+    if settings.ABUSE_DISABLED:
+        byo = True
     ip = _client_ip(request)
 
     if not byo and not abuse.check_and_increment_quota(
@@ -373,6 +383,11 @@ def summary_endpoint(
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
     byo = abuse.is_byo_key_request(request.headers)
+    # DEMO-WEEK kill switch (settings.ABUSE_DISABLED): treat every request
+    # as BYO so all downstream `if not byo` abuse paths short-circuit.
+    # BYO key routing for the LLM call is upstream of this re-assignment.
+    if settings.ABUSE_DISABLED:
+        byo = True
     ip = _client_ip(request)
 
     is_quiet_day = not body.events
@@ -443,6 +458,11 @@ def extract_goals_endpoint(
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
     byo = abuse.is_byo_key_request(request.headers)
+    # DEMO-WEEK kill switch (settings.ABUSE_DISABLED): treat every request
+    # as BYO so all downstream `if not byo` abuse paths short-circuit.
+    # BYO key routing for the LLM call is upstream of this re-assignment.
+    if settings.ABUSE_DISABLED:
+        byo = True
     ip = _client_ip(request)
 
     if not byo and not abuse.check_and_increment_quota(
@@ -503,6 +523,11 @@ def glossary_generate_endpoint(
         raise HTTPException(status_code=503, detail="LLM provider not available")
 
     byo = abuse.is_byo_key_request(request.headers)
+    # DEMO-WEEK kill switch (settings.ABUSE_DISABLED): treat every request
+    # as BYO so all downstream `if not byo` abuse paths short-circuit.
+    # BYO key routing for the LLM call is upstream of this re-assignment.
+    if settings.ABUSE_DISABLED:
+        byo = True
     ip = _client_ip(request)
 
     if not byo and not abuse.check_and_increment_quota(

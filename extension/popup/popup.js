@@ -269,7 +269,12 @@ async function render(storage) {
   }
 
   if (payload.error === "quota") {
-    show("error-quota");
+    // DEMO-WEEK: while ABUSE_DISABLED is on in production, /predict
+    // never returns 429 so this branch shouldn't fire. Defensive
+    // fallback for stale cached results / rolling deploys: render
+    // the generic empty state instead of the explicit quota message.
+    // Restore `show("error-quota")` after the demo window.
+    show("empty-no-result");
     return;
   }
   if (payload.error === "degraded") {
