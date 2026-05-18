@@ -273,6 +273,23 @@ body {
   line-height: 1.4;
 }
 
+/* First-run welcome banner inside the Profile modal. Auto-shown when
+ * the modal opens on first install (settings.onboarded === false);
+ * hidden on subsequent manual opens. The :not([hidden]) scoping is
+ * load-bearing — without it the display rule would override the
+ * [hidden] attribute's UA default of `display: none`. */
+.profile-modal-welcome:not([hidden]) {
+  display: block;
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  background: var(--tabby-tint);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
 /* 5-goal rationale — plain inline copy above the show-completed
  * checkbox. No tinted pill — sits flat on the white card. */
 .goal-rationale {

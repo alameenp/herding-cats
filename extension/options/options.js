@@ -1795,8 +1795,12 @@ async function main() {
   const _profileBackdrop = document.getElementById("profileModalBackdrop");
   const _profileClose = document.getElementById("profileModalClose");
 
+  const _profileWelcome = document.getElementById("profileModalWelcome");
+
   function _openProfileModal() {
     if (!_profileBackdrop) return;
+    // Manual opens never show the welcome banner — that's first-run only.
+    if (_profileWelcome) _profileWelcome.hidden = true;
     _profileBackdrop.removeAttribute("hidden");
     const first = _profileBackdrop.querySelector(
       "input, button, select, textarea, [tabindex]:not([tabindex='-1'])",
@@ -1806,13 +1810,38 @@ async function main() {
   function _closeProfileModal() {
     if (!_profileBackdrop) return;
     _profileBackdrop.setAttribute("hidden", "");
+    if (_profileWelcome) _profileWelcome.hidden = true;
     if (_profileBtn && typeof _profileBtn.focus === "function") {
       _profileBtn.focus();
+    }
+    // First-time onboarding: any close path flips the flag so the modal
+    // never auto-opens again. Fire-and-forget; the storage write doesn't
+    // block the UX of dismissing the modal.
+    storage.getSettings().then((s) => {
+      if (s.onboarded !== true) storage.setSettings({ onboarded: true });
+    });
+  }
+
+  // First-run auto-open. If `settings.onboarded` is not yet `true`,
+  // open the modal with the welcome banner visible.
+  async function _maybeAutoOpenForOnboarding() {
+    try {
+      const s = await storage.getSettings();
+      if (s.onboarded === true) return;
+      if (_profileWelcome) _profileWelcome.hidden = false;
+      _openProfileModal();
+      // _openProfileModal would have hidden the welcome banner; undo
+      // because this is the first-run path. Re-show after open() runs.
+      if (_profileWelcome) _profileWelcome.hidden = false;
+    } catch (err) {
+      console.warn("[herding-cats] onboarding auto-open failed", err);
     }
   }
 
   _profileBtn?.addEventListener("click", _openProfileModal);
   _profileClose?.addEventListener("click", _closeProfileModal);
+  // Fire first-run detection (await-less; failures don't block init).
+  _maybeAutoOpenForOnboarding();
 
   // ---- Mode toggle (topbar) ------------------------------------------
   // Source of truth for `settings.mode`. On first dashboard load for a

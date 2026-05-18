@@ -93,6 +93,11 @@ const DEFAULT_SETTINGS = {
   // date is strictly less than today's YYYY-MM-DD AND the user has
   // ≥1 completed-but-not-deleted goal.
   lastGoalReviewDate: null,
+  // First-run flag. False on fresh install; flipped to true the first
+  // time the user closes the Profile modal (any path: X / ESC /
+  // backdrop click). Once true, the modal never auto-opens again on
+  // dashboard load.
+  onboarded: false,
 };
 
 const VALID_CLASSIFICATIONS = ["PRODUCTIVE", "NEUTRAL", "UNPRODUCTIVE", "ESSENTIAL"];
