@@ -67,11 +67,6 @@ MLFLOW_TRACKING_URI: http://104.154.156.34:5000
 YAML
 
 echo "Deploying $SERVICE to $REGION (project=$PROJECT_ID)..."
-# DEMO-WEEK ONLY (2026-05-17 → 2026-05-18 demo): --min-instances 2
-# keeps two warm instances always running and --cpu-boost halves any
-# residual cold-start window if an instance recycles. ~$27/month for
-# the two reserved instances. Revert this commit after the demo to
-# return to scale-to-zero.
 gcloud run deploy "$SERVICE" \
   --project "$PROJECT_ID" \
   --region "$REGION" \
@@ -82,9 +77,7 @@ gcloud run deploy "$SERVICE" \
   --concurrency 100 \
   --cpu 1 \
   --memory 512Mi \
-  --timeout 60s \
-  --min-instances 2 \
-  --cpu-boost
+  --timeout 60s
 
 URL="$(gcloud run services describe "$SERVICE" \
   --project "$PROJECT_ID" --region "$REGION" \
